@@ -8,7 +8,8 @@ Spec: `docs/requirements.md` (FR/NFR IDs). Decisions: `docs/adr/`. Threat model:
 ## Commands
 - `make install`: sync the venv from `uv.lock` (never re-resolves)
 - `make check`: lint + typecheck + tests (what CI runs); must pass before any push
-- `make test-unit`: fast loop; `make test` needs `DATABASE_URL` for integration tests
+- `make test-unit`: fast loop, no Docker
+- `make test`: unit + integration against a disposable Postgres it starts itself (`WEATHER_TEST_DATABASE_URL`). Never point tests at the dev DB; the suite drops tables.
 - `make format`: auto-fix
 - `make up` / `make down`: Docker stack (API + Postgres)
 
