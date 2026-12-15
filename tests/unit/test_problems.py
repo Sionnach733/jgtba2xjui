@@ -5,9 +5,9 @@ from collections.abc import Iterator
 from typing import Annotated
 
 import pytest
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.testclient import TestClient
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from weather_api.config import Settings
 from weather_api.errors import (
@@ -28,7 +28,27 @@ class Payload(BaseModel):
     value: Annotated[float, Field(le=60)]
 
 
+class Chatty(BaseModel):
+    note: str
+
+    @field_validator("note")
+    @classmethod
+    def _always_fails(cls, value: str) -> str:
+        msg = "x" * 1_000
+        raise ValueError(msg)
+
+
 boom = APIRouter(prefix="/_test")
+
+
+@boom.get("/nonstandard-status")
+async def nonstandard_status() -> None:
+    raise HTTPException(status_code=499, detail="Client closed request.")
+
+
+@boom.post("/chatty")
+async def chatty(payload: Chatty) -> Chatty:
+    return payload
 
 
 @boom.get("/not-found")
@@ -227,9 +247,43 @@ def test_wrong_method_is_problem_json_with_allow_header(client: TestClient) -> N
     _assert_problem(response.json(), 405)
 
 
-def test_openapi_documents_problem_schema_for_422(client: TestClient) -> None:
+PROBLEM_CONTENT = {PROBLEM_JSON: {"schema": {"$ref": "#/components/schemas/Problem"}}}
+
+
+@pytest.mark.parametrize(
+    ("path", "method", "status"),
+    [("/_test/body", "post", "422"), ("/_test/body", "post", "500"), ("/readyz", "get", "503")],
+)
+def test_openapi_documents_problem_schema_under_problem_json(
+    client: TestClient, path: str, method: str, status: str
+) -> None:
     spec = client.get("/openapi.json").json()
 
-    response_422 = spec["paths"]["/_test/body"]["post"]["responses"]["422"]
-    assert PROBLEM_JSON in response_422["content"]
+    # The schema must sit under the media type actually sent, and only there.
+    assert spec["paths"][path][method]["responses"][status]["content"] == PROBLEM_CONTENT
+    assert "Problem" in spec["components"]["schemas"]
     assert "HTTPValidationError" not in spec["components"]["schemas"]
+
+
+def test_success_responses_stay_application_json(client: TestClient) -> None:
+    spec = client.get("/openapi.json").json()
+
+    assert "application/json" in spec["paths"]["/healthz"]["get"]["responses"]["200"]["content"]
+
+
+def test_nonstandard_http_status_keeps_status_and_detail(client: TestClient) -> None:
+    response = client.get("/_test/nonstandard-status")
+
+    assert response.status_code == 499
+    body = response.json()
+    _assert_problem(body, 499)
+    assert body["title"] == "Error"
+    assert body["detail"] == "Client closed request."
+
+
+def test_validation_messages_are_length_capped(client: TestClient) -> None:
+    response = client.post("/_test/chatty", json={"note": "hi"})
+
+    assert response.status_code == 422
+    (error,) = response.json()["errors"]
+    assert len(error["msg"]) <= 200
