@@ -11,7 +11,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from weather_api import __version__
-from weather_api.api import health, sensors
+from weather_api.api import health, v1
+from weather_api.api.auth import API_KEYS_STATE_KEY, ApiKeyMiddleware
 from weather_api.api.problems import (
     PROBLEM_RESPONSES,
     install_problem_openapi,
@@ -20,6 +21,7 @@ from weather_api.api.problems import (
 from weather_api.api.request_id import RequestIdMiddleware
 from weather_api.config import Settings, get_settings
 from weather_api.db.engine import build_engine, build_sessionmaker
+from weather_api.security.api_keys import parse_api_keys
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -46,9 +48,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         responses=PROBLEM_RESPONSES,
     )
     app.state.settings = settings
+    api_keys = parse_api_keys(settings.api_keys.get_secret_value())
+    setattr(app.state, API_KEYS_STATE_KEY, api_keys)
+    # Starlette runs the last-added middleware first: RequestId wraps ApiKey, so even
+    # rejected requests carry a request id.
+    app.add_middleware(ApiKeyMiddleware, keys=api_keys)
     app.add_middleware(RequestIdMiddleware)
     register_problem_handlers(app)
     install_problem_openapi(app)
     app.include_router(health.router)
-    app.include_router(sensors.router)
+    app.include_router(v1.router)
     return app

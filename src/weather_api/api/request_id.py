@@ -10,9 +10,10 @@ import uuid
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from weather_api.api import state
+
 REQUEST_ID_HEADER = "X-Request-ID"
 _HEADER_KEY = REQUEST_ID_HEADER.lower().encode("latin-1")
-STATE_KEY = "request_id"
 _CANONICAL_UUID_LEN = 36
 
 # Canonical 8-4-4-4-12 hex only. uuid.UUID() alone also accepts braces, "urn:uuid:" prefixes
@@ -41,7 +42,7 @@ class RequestIdMiddleware:
         request_id = _accept_or_generate(raw)
         # Stored on the request state so handlers and logging can use it. The scope's state
         # dict is shared with outer layers, so the 500 handler can read it too.
-        scope.setdefault("state", {})[STATE_KEY] = request_id
+        scope.setdefault("state", {})[state.REQUEST_ID] = request_id
 
         async def send_with_id(message: Message) -> None:
             if message["type"] == "http.response.start":

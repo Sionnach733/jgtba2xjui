@@ -8,10 +8,10 @@ Assets: stored readings (integrity), API availability, API keys, the repository 
 
 | Threat | Example | Mitigation | Status |
 |---|---|---|---|
-| **S**poofing | Anyone posts fake readings | API keys (`X-API-Key`), scoped `ingest` / `read`, stored as SHA-256 hashes, constant-time compare | Iteration 3 |
+| **S**poofing | Anyone posts fake readings | API keys (`X-API-Key`), scoped `ingest` / `read`, stored as SHA-256 hashes, constant-time compare; one router-level check covers all of `/api/v1` ([ADR-0004](adr/0004-api-key-auth.md)) | Done |
 | **T**ampering | SQL injection through query params | Pydantic validation + SQLAlchemy bound parameters; ruff `S608`, CodeQL | Iteration 1+ |
 | **T**ampering | Implausible values poison aggregates | Metric allowlist with physical bounds; reject NaN/Inf | Iteration 1 |
-| **R**epudiation | No trace of who wrote data | Structured logs with request id and key id (never the key) | Iteration 3 |
+| **R**epudiation | No trace of who wrote data | Request id on every response; key id (never the key) on request state and error logs; full structured access log | Partly (logs: iteration 3) |
 | **I**nformation disclosure | Stack traces / SQL in errors | Global RFC 9457 handler, generic 500s; docs disabled in production | Iteration 1 |
 | **D**enial of service | Huge batches, 10-year ranges, floods | Body-size limit, batch ≤ 500, range ≤ 31 days, list limits, rate limiting, statement timeout | Iterations 1–3 |
 | **E**levation of privilege | Container escape, DB superuser | Non-root UID, read-only FS, `cap_drop: ALL`, `no-new-privileges`; app DB role without DDL rights | Iterations 0 & 3 |

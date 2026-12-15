@@ -27,13 +27,27 @@ port in `WEATHER_DATABASE_URL`) in `.env` before `make up`. Avoid 55433, used by
 
 ## API
 
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/healthz` | Liveness |
-| `GET` | `/readyz` | Readiness (DB reachable; 503 problem+json otherwise) |
-| `POST` | `/api/v1/sensors` | Register a sensor *(iteration 1)* |
-| `POST` | `/api/v1/sensors/{id}/readings` | Ingest readings *(iteration 1)* |
-| `GET` | `/api/v1/metrics/stats` | Query statistics *(iteration 2)* |
+| Method | Path | Scope | Purpose |
+|---|---|---|---|
+| `GET` | `/healthz` | none | Liveness |
+| `GET` | `/readyz` | none | Readiness (DB reachable; 503 problem+json otherwise) |
+| `POST` | `/api/v1/sensors` | `ingest` | Register a sensor |
+| `GET` | `/api/v1/sensors`, `/api/v1/sensors/{id}` | `read` | List / get sensors |
+| `POST` | `/api/v1/sensors/{id}/readings` | `ingest` | Ingest readings *(next)* |
+| `GET` | `/api/v1/metrics/stats` | `read` | Query statistics *(iteration 2)* |
+
+### Authentication
+
+Every `/api/v1` request needs an `X-API-Key` header. Keys carry scopes: `ingest` for writes,
+`read` for reads. Missing/invalid key → 401; valid key without the scope → 403. Only SHA-256
+hashes are configured, never the keys themselves ([ADR-0004](docs/adr/0004-api-key-auth.md)).
+
+```bash
+make api-key ID=local SCOPES=ingest,read
+# API key = wxk_...                       -> give to the client (export KEY=wxk_...)
+# WEATHER_API_KEYS entry = local:<hash>:ingest+read   -> put in .env, then `make up`
+```
+Several entries can be configured (comma-separated) for rotation or per-client keys.
 
 Example: *"average temperature and humidity for sensor 1 in the last week"*
 

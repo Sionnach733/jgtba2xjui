@@ -23,6 +23,7 @@ Spec: `docs/requirements.md` (FR/NFR IDs). Decisions: `docs/adr/`. Threat model:
 
 ## Code conventions
 - Layering: `api/` (routers, request/response schemas) → `services/` (business rules) → `repositories/` (SQL). Routers never touch the DB session directly.
+- New public routers are included in `api/v1.py` (never directly on the app): that parent router enforces API-key auth, with the scope derived from the HTTP method.
 - Aggregations run in SQL (`GROUP BY`), never by loading rows into Python.
 - Timestamps are timezone-aware UTC (`datetime.now(UTC)`); ruff `DTZ` enforces this.
 - Errors: raise domain exceptions; one handler maps them to RFC 9457 `application/problem+json`. Never return stack traces, SQL or internal IDs in errors.

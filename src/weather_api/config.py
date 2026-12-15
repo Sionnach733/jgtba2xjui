@@ -6,11 +6,20 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from weather_api.security.api_keys import parse_api_keys
+
 ASYNC_DRIVER_PREFIX = "postgresql+asyncpg://"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="WEATHER_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="WEATHER_",
+        env_file=".env",
+        extra="ignore",
+        # Settings hold credentials: a startup error must never print the offending value
+        # (e.g. a DATABASE_URL with the wrong driver still contains the password).
+        hide_input_in_errors=True,
+    )
 
     app_name: str = "Weather Sensor Metrics API"
     environment: Literal["local", "test", "production"] = "local"
@@ -26,6 +35,10 @@ class Settings(BaseSettings):
     db_pool_size: Annotated[int, Field(ge=1, le=50)] = 5
     readiness_timeout_s: Annotated[float, Field(gt=0, le=10)] = 2.0
 
+    # Comma-separated key_id:sha256hex:scopes entries (see weather_api.security.api_keys).
+    # Empty by default: with no keys configured every /api/v1 request is refused (fail closed).
+    api_keys: SecretStr = SecretStr("")
+
     @field_validator("database_url")
     @classmethod
     def _require_asyncpg(cls, value: SecretStr) -> SecretStr:
@@ -33,6 +46,12 @@ class Settings(BaseSettings):
         if not value.get_secret_value().startswith(ASYNC_DRIVER_PREFIX):
             msg = f"database_url must start with {ASYNC_DRIVER_PREFIX}"
             raise ValueError(msg)
+        return value
+
+    @field_validator("api_keys")
+    @classmethod
+    def _valid_api_keys(cls, value: SecretStr) -> SecretStr:
+        parse_api_keys(value.get_secret_value())  # fail at startup on a malformed entry
         return value
 
 

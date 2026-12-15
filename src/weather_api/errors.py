@@ -9,6 +9,7 @@ class carries the status and problem type it maps to, so the mapping lives in on
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import ClassVar
 
 PROBLEM_TYPE_PREFIX = "urn:weather-api:problem:"
@@ -28,6 +29,8 @@ class DomainError(Exception):
     title: ClassVar[str] = "Internal Server Error"
     # None -> "about:blank": the HTTP status says it all (RFC 9457 §4.2.1).
     type_slug: ClassVar[str | None] = None
+    # Extra response headers this error requires (e.g. WWW-Authenticate on 401).
+    headers: ClassVar[MappingProxyType[str, str]] = MappingProxyType({})
 
     def __init__(self, detail: str, *, errors: Sequence[FieldError] = ()) -> None:
         super().__init__(detail)
@@ -43,6 +46,24 @@ class NotFoundError(DomainError):
     status = 404
     title = "Not Found"
     type_slug = "not-found"
+
+
+class UnauthorizedError(DomainError):
+    """Missing or invalid credentials. One message for both, so callers can't probe keys."""
+
+    status = 401
+    title = "Unauthorized"
+    type_slug = "unauthorized"
+    # RFC 9110 §15.5.2: a 401 must say how to authenticate.
+    headers = MappingProxyType({"WWW-Authenticate": 'ApiKey header="X-API-Key"'})
+
+
+class ForbiddenError(DomainError):
+    """Valid credentials without the required permission."""
+
+    status = 403
+    title = "Forbidden"
+    type_slug = "forbidden"
 
 
 class ConflictError(DomainError):
