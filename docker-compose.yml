@@ -1,4 +1,20 @@
 # Local development stack. Not a production deployment.
+
+# Shared hardening for every container built from this repo's image.
+x-app: &app
+  build: .
+  image: weather-api:local
+  environment: &app-env
+    WEATHER_ENVIRONMENT: local
+    # Local-only credentials from .env. Must be URL-safe (no @ : / % in the password).
+    WEATHER_DATABASE_URL: postgresql+asyncpg://weather:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/weather
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+
 services:
   db:
     image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
@@ -7,7 +23,8 @@ services:
       POSTGRES_USER: weather
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
     ports:
-      - "127.0.0.1:5432:5432"   # loopback only: never expose the DB on the LAN
+      # Loopback only: never expose the DB on the LAN. Override the host port if 5432 is taken.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,22 +33,25 @@ services:
       timeout: 3s
       retries: 10
 
+  # One-shot: applies Alembic migrations, then exits. The API only starts if this succeeds.
+  migrate:
+    <<: *app
+    command: ["python", "-m", "weather_api.db.migrate"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
-    build: .
+    <<: *app
     environment:
-      WEATHER_ENVIRONMENT: local
+      <<: *app-env
       WEATHER_DOCS_ENABLED: "true"
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
-      db:
-        condition: service_healthy
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   pgdata:

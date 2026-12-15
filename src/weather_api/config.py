@@ -1,9 +1,12 @@
 """Application settings, loaded from environment variables (prefix ``WEATHER_``)."""
 
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ASYNC_DRIVER_PREFIX = "postgresql+asyncpg://"
 
 
 class Settings(BaseSettings):
@@ -15,7 +18,24 @@ class Settings(BaseSettings):
     # Interactive docs are handy locally; switch off in production to shrink the attack surface.
     docs_enabled: bool = True
 
+    # Required, no default: credentials only ever come from the environment.
+    # SecretStr keeps the password out of repr(), logs and tracebacks.
+    database_url: SecretStr
+    db_statement_timeout_ms: Annotated[int, Field(ge=1, le=60_000)] = 5_000
+    db_connect_timeout_s: Annotated[float, Field(gt=0, le=30)] = 5.0
+    db_pool_size: Annotated[int, Field(ge=1, le=50)] = 5
+    readiness_timeout_s: Annotated[float, Field(gt=0, le=10)] = 2.0
+
+    @field_validator("database_url")
+    @classmethod
+    def _require_asyncpg(cls, value: SecretStr) -> SecretStr:
+        # A sync driver would block the event loop; fail at startup instead.
+        if not value.get_secret_value().startswith(ASYNC_DRIVER_PREFIX):
+            msg = f"database_url must start with {ASYNC_DRIVER_PREFIX}"
+            raise ValueError(msg)
+        return value
+
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return Settings()  # required fields come from the environment

@@ -1,27 +1,43 @@
-"""FastAPI application factory."""
+"""FastAPI application factory.
+
+Run with ``uvicorn --factory weather_api.main:create_app``. There is deliberately no
+module-level ``app``: building one at import time would require database settings just to
+import the module.
+"""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
 from weather_api import __version__
+from weather_api.api import health
 from weather_api.config import Settings, get_settings
+from weather_api.db.engine import build_engine, build_sessionmaker
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
-    docs_url = "/docs" if settings.docs_enabled else None
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        # The engine is created inside the server's event loop and disposed on shutdown,
+        # so pooled connections are closed cleanly.
+        engine = build_engine(settings)
+        app.state.sessionmaker = build_sessionmaker(engine)
+        try:
+            yield
+        finally:
+            await engine.dispose()
+
     app = FastAPI(
         title=settings.app_name,
         version=__version__,
-        docs_url=docs_url,
+        docs_url="/docs" if settings.docs_enabled else None,
         redoc_url=None,
         openapi_url="/openapi.json" if settings.docs_enabled else None,
+        lifespan=lifespan,
     )
-
-    @app.get("/healthz", tags=["health"], summary="Liveness probe")
-    async def healthz() -> dict[str, str]:
-        return {"status": "ok"}
-
+    app.state.settings = settings
+    app.include_router(health.router)
     return app
-
-
-app = create_app()
