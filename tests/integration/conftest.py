@@ -12,14 +12,16 @@ import os
 from collections.abc import AsyncIterator
 
 import pytest
+from httpx2 import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from tests.conftest import TEST_DATABASE_URL_ENV
 from weather_api.config import Settings
-from weather_api.db.engine import build_engine
+from weather_api.db.engine import build_engine, get_session
 from weather_api.db.migrate import upgrade_to_head
+from weather_api.main import create_app
 
 REQUIRED_DB_NAME_SUFFIX = "_test"
 
@@ -68,3 +70,21 @@ async def db_session(connection: AsyncConnection) -> AsyncIterator[AsyncSession]
         bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
     ) as session:
         yield session
+
+
+@pytest.fixture
+async def api_client(migrated_db: Settings, db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+    """The real app, in this test's event loop, using the rolled-back test session.
+
+    TestClient would run the app on another thread's event loop, where the test's asyncpg
+    connection can't be used. ASGITransport doesn't run the lifespan; the overridden
+    session dependency makes that unnecessary.
+    """
+    app = create_app(migrated_db)
+
+    async def _test_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_session] = _test_session
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client

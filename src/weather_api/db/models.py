@@ -21,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from weather_api.domain.metrics import MetricName
+from weather_api.domain.sensors import SENSOR_ID_MAX_LEN, SENSOR_NAME_MAX_LEN
 
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
@@ -30,8 +31,6 @@ NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
 }
 
-SENSOR_ID_MAX_LEN = 64
-SENSOR_NAME_MAX_LEN = 100
 METRIC_MAX_LEN = 32
 
 # Built from the enum (trusted, constant values), never from user input.

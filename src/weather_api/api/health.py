@@ -9,7 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from weather_api.api.problems import PROBLEM_JSON, Problem
+from weather_api.api.problems import problem_doc
 from weather_api.db.engine import get_session
 from weather_api.errors import ServiceUnavailableError
 
@@ -26,13 +26,7 @@ async def healthz() -> dict[str, str]:
 @router.get(
     "/readyz",
     summary="Readiness probe (database reachable)",
-    responses={
-        503: {
-            "model": Problem,
-            "content": {PROBLEM_JSON: {}},
-            "description": "Database is not reachable",
-        }
-    },
+    responses={503: problem_doc("Database is not reachable")},
 )
 async def readyz(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
