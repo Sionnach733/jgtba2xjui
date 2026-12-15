@@ -12,7 +12,11 @@ from fastapi import FastAPI
 
 from weather_api import __version__
 from weather_api.api import health
-from weather_api.api.problems import PROBLEM_RESPONSES, register_problem_handlers
+from weather_api.api.problems import (
+    PROBLEM_RESPONSES,
+    install_problem_openapi,
+    register_problem_handlers,
+)
 from weather_api.api.request_id import RequestIdMiddleware
 from weather_api.config import Settings, get_settings
 from weather_api.db.engine import build_engine, build_sessionmaker
@@ -44,5 +48,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.add_middleware(RequestIdMiddleware)
     register_problem_handlers(app)
+    install_problem_openapi(app)
     app.include_router(health.router)
     return app

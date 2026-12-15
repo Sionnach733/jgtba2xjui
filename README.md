@@ -60,7 +60,9 @@ response carries an `X-Request-ID` header (a UUID you send is echoed; otherwise 
   "errors": [{"loc": ["body", "metrics", "temperature"], "msg": "Input should be less than or equal to 60"}]
 }
 ```
-Rejected values are never echoed back, and 500s carry only the request id to quote.
+Errors give the location (`loc`) and a message, never the rejected value itself; messages are
+capped at 200 characters, since a few validator messages quote a fragment of the input. Unknown
+body keys appear in `loc` (truncated to 64 characters). 500s carry only the request id to quote.
 
 ## Design
 

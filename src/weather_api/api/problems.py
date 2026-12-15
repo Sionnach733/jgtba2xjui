@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 PROBLEM_JSON = "application/problem+json"
 MAX_LOC_SEGMENT_LEN = 64
 MAX_REPORTED_ERRORS = 20
+# Some Pydantic messages quote fragments of the input (e.g. UUID parsing); cap them.
+MAX_MSG_LEN = 200
+FALLBACK_TITLE = "Error"
 
 
 class ProblemFieldError(BaseModel):
@@ -100,7 +103,7 @@ def _field_errors(exc: RequestValidationError) -> tuple[FieldError, ...]:
     return tuple(
         FieldError(
             loc=tuple(_safe_loc_segment(s) for s in err.get("loc", ())),
-            msg=str(err.get("msg", "Invalid value.")),
+            msg=str(err.get("msg", "Invalid value."))[:MAX_MSG_LEN],
         )
         for err in exc.errors()[:MAX_REPORTED_ERRORS]
     )
@@ -135,7 +138,10 @@ async def _request_validation_error(request: Request, exc: Exception) -> JSONRes
 async def _http_exception(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, StarletteHTTPException):  # registered for this type only
         raise exc
-    phrase = HTTPStatus(exc.status_code).phrase
+    try:
+        phrase = HTTPStatus(exc.status_code).phrase
+    except ValueError:  # non-standard codes such as 499 have no registered phrase
+        phrase = FALLBACK_TITLE
     # Starlette's own details are just the phrase; ours would be set deliberately.
     detail = exc.detail if isinstance(exc.detail, str) and exc.detail != phrase else ""
     return problem_response(
@@ -157,6 +163,34 @@ async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
         title="Internal Server Error",
         detail=f"An unexpected error occurred. Quote request id {request_id} when reporting it.",
     )
+
+
+def _move_problem_schemas(spec: dict[str, Any]) -> None:
+    """FastAPI files a response ``model`` under the route's default ``application/json``.
+
+    Error responses are sent as ``application/problem+json``, so move the schema there:
+    otherwise generated clients see the errors as untyped.
+    """
+    for path_item in spec.get("paths", {}).values():
+        for operation in path_item.values():
+            for response in operation.get("responses", {}).values():
+                content = response.get("content", {})
+                if PROBLEM_JSON in content and "application/json" in content:
+                    content[PROBLEM_JSON] = content.pop("application/json")
+
+
+def install_problem_openapi(app: FastAPI) -> None:
+    generate = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        spec = generate()  # also cached as app.openapi_schema (same dict, edited in place)
+        _move_problem_schemas(spec)
+        return spec
+
+    # FastAPI's documented way to customise the schema is to replace app.openapi.
+    app.openapi = openapi  # type: ignore[method-assign]  # documented FastAPI override
 
 
 def register_problem_handlers(app: FastAPI) -> None:
