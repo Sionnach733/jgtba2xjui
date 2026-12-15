@@ -13,15 +13,19 @@ cp .env.example .env          # local-only settings
 make install                  # create .venv from uv.lock
 make hooks                    # git hooks: block commits to main, secret scan, lint
 make check                    # lint + mypy --strict + tests
-make up                       # API + Postgres in Docker → http://127.0.0.1:8000/docs
+make up                       # Postgres → migrations → API → http://127.0.0.1:8000/docs
 ```
+
+Integration tests need a database: with `make up` running, `set -a; . ./.env; set +a; make test`
+(or point `WEATHER_DATABASE_URL` at any disposable Postgres 17). Without it they are skipped
+and only unit tests run.
 
 ## API
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/healthz` | Liveness |
-| `GET` | `/readyz` | Readiness (DB reachable) *(iteration 1)* |
+| `GET` | `/readyz` | Readiness (DB reachable; 503 problem+json otherwise) |
 | `POST` | `/api/v1/sensors` | Register a sensor *(iteration 1)* |
 | `POST` | `/api/v1/sensors/{id}/readings` | Ingest readings *(iteration 1)* |
 | `GET` | `/api/v1/metrics/stats` | Query statistics *(iteration 2)* |
@@ -69,7 +73,10 @@ See [docs/security.md](docs/security.md): threat model, supply-chain controls (S
 | fastapi | HTTP framework, OpenAPI generation |
 | pydantic / pydantic-settings | Validation; typed config from env |
 | uvicorn | ASGI server |
-| *dev:* pytest, pytest-cov, httpx2, ruff, mypy, pip-audit, pre-commit | Tests, lint, types, CVE audit, git hooks |
+| sqlalchemy[asyncio] | Typed SQL construction (bound parameters only), async sessions, pooling |
+| asyncpg | Fast native async PostgreSQL driver (no blocking the event loop) |
+| alembic | Versioned schema migrations, from the same models |
+| *dev:* pytest (+ anyio plugin), pytest-cov, httpx2, ruff, mypy, pip-audit, pre-commit | Tests, lint, types, CVE audit, git hooks |
 
 ## Progress
 - [x] Iteration 0: foundations, CI, security tooling, backlog

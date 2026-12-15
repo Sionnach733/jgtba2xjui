@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks lint format typecheck test test-unit audit check up down run
+.PHONY: help install hooks lint format typecheck test test-unit audit check up down run migrate
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -21,7 +21,7 @@ format: ## Auto-fix lint and formatting
 typecheck: ## mypy --strict
 	uv run --locked mypy src tests
 
-test: ## All tests with coverage gate (integration tests need DATABASE_URL)
+test: ## All tests + coverage gate (integration tests need WEATHER_DATABASE_URL, e.g. `make up`)
 	uv run --locked pytest
 
 test-unit: ## Unit tests only
@@ -40,5 +40,8 @@ up: ## Start API + Postgres in Docker
 down: ## Stop containers
 	docker compose down
 
-run: ## Run the API locally with reload
-	uv run --locked uvicorn weather_api.main:app --reload
+migrate: ## Apply DB migrations (uses WEATHER_DATABASE_URL)
+	uv run --locked python -m weather_api.db.migrate
+
+run: ## Run the API locally with reload (uses WEATHER_DATABASE_URL)
+	uv run --locked uvicorn --factory weather_api.main:create_app --reload
