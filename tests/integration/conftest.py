@@ -17,11 +17,12 @@ from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
-from tests.conftest import TEST_DATABASE_URL_ENV
+from tests.conftest import FULL_KEY, TEST_API_KEYS, TEST_DATABASE_URL_ENV
 from weather_api.config import Settings
 from weather_api.db.engine import build_engine, get_session
 from weather_api.db.migrate import upgrade_to_head
 from weather_api.main import create_app
+from weather_api.security.api_keys import API_KEY_HEADER
 
 REQUIRED_DB_NAME_SUFFIX = "_test"
 
@@ -36,7 +37,9 @@ def db_settings() -> Settings:
             f"tables, so the database name must end with {REQUIRED_DB_NAME_SUFFIX!r}.",
             returncode=2,
         )
-    return Settings(environment="test", database_url=SecretStr(url))
+    return Settings(
+        environment="test", database_url=SecretStr(url), api_keys=SecretStr(TEST_API_KEYS)
+    )
 
 
 @pytest.fixture(scope="session")
@@ -86,5 +89,9 @@ async def api_client(migrated_db: Settings, db_session: AsyncSession) -> AsyncIt
         yield db_session
 
     app.dependency_overrides[get_session] = _test_session
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={API_KEY_HEADER: FULL_KEY},
+    ) as client:
         yield client

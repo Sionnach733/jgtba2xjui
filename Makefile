@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks lint format typecheck test test-unit test-db-up test-db-down audit check up down run migrate
+.PHONY: help install hooks lint format typecheck test test-unit test-db-up test-db-down audit check up down run migrate api-key
 
 # Disposable integration-test database (docker-compose.test.yml). Never the dev database.
 TEST_DB_PORT ?= 55433
@@ -53,6 +53,10 @@ down: ## Stop containers
 
 migrate: ## Apply DB migrations (uses WEATHER_DATABASE_URL)
 	uv run --locked python -m weather_api.db.migrate
+
+api-key: ## Mint an API key: make api-key ID=gateway SCOPES=ingest,read
+	@test -n "$(ID)" -a -n "$(SCOPES)" || { echo "usage: make api-key ID=<name> SCOPES=ingest,read"; exit 2; }
+	@uv run --locked python -m weather_api.security.api_keys --id "$(ID)" --scopes "$(SCOPES)"
 
 run: ## Run the API locally with reload (uses WEATHER_DATABASE_URL)
 	uv run --locked uvicorn --factory weather_api.main:create_app --reload

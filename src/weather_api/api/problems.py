@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from weather_api.api.auth import API_KEY_ID_STATE_KEY
 from weather_api.api.request_id import REQUEST_ID_HEADER, STATE_KEY
 from weather_api.errors import (
     ABOUT_BLANK,
@@ -124,6 +125,7 @@ async def _domain_error(request: Request, exc: Exception) -> JSONResponse:
         detail=exc.detail,
         type_uri=exc.type_uri(),
         errors=exc.errors,
+        headers=dict(exc.headers) or None,
     )
 
 
@@ -160,8 +162,10 @@ async def _http_exception(request: Request, exc: Exception) -> JSONResponse:
 
 async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
     request_id = _request_id(request)
+    # Set by the auth dependency on /api/v1 routes: the key's id, never the key itself.
+    key_id = getattr(request.state, API_KEY_ID_STATE_KEY, None) or "-"
     # Full traceback to the server log only; the client gets the request id to quote.
-    logger.error("Unhandled exception (request_id=%s)", request_id, exc_info=exc)
+    logger.error("Unhandled exception (request_id=%s, key_id=%s)", request_id, key_id, exc_info=exc)
     return problem_response(
         request,
         status=500,

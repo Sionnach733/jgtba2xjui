@@ -5,13 +5,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from weather_api.api.paths import API_V1_PREFIX
 from weather_api.api.problems import problem_doc
 from weather_api.api.schemas import SensorCreate, SensorOut, SensorPage
 from weather_api.db.engine import get_session
 from weather_api.domain.sensors import SENSOR_ID_PATTERN
 from weather_api.services.sensors import SensorService
 
-PREFIX = "/api/v1/sensors"
+PREFIX = "/sensors"
 MAX_PAGE_SIZE = 100
 DEFAULT_PAGE_SIZE = 50
 # Deep OFFSET still scans the skipped rows; cap it. Keyset pagination is the scalable fix.
@@ -42,7 +43,7 @@ async def register_sensor(body: SensorCreate, response: Response, service: Servi
         sensor_id=body.id, name=body.name, latitude=body.latitude, longitude=body.longitude
     )
     # Relative reference (RFC 9110 allows it): no Host header involved, so it can't be spoofed.
-    response.headers["Location"] = f"{PREFIX}/{sensor.id}"
+    response.headers["Location"] = f"{API_V1_PREFIX}{PREFIX}/{sensor.id}"
     return SensorOut.model_validate(sensor)
 
 

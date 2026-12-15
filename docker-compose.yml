@@ -8,6 +8,8 @@ x-app: &app
     WEATHER_ENVIRONMENT: local
     # Local-only credentials from .env. Must be URL-safe (no @ : / % in the password).
     WEATHER_DATABASE_URL: postgresql+asyncpg://weather:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/weather
+    # Hashed keys only (make api-key). Empty = every /api/v1 request is refused.
+    WEATHER_API_KEYS: ${WEATHER_API_KEYS:-}
   read_only: true
   tmpfs:
     - /tmp
