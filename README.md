@@ -1,0 +1,82 @@
+# Weather Sensor Metrics API
+
+A REST API that ingests weather readings (temperature, humidity, wind speed, …) from sensors and answers aggregate queries: **min / max / sum / avg** of chosen metrics over one or more sensors and a date range.
+
+> **Status:** in progress. Built iteratively from a GitHub Issues backlog (milestones *Iteration 1–4*). Iteration 0 (foundations, CI, security tooling) is done; see [Progress](#progress).
+
+## Quick start
+
+Prerequisites: [uv](https://docs.astral.sh/uv/) and Docker.
+
+```bash
+cp .env.example .env          # local-only settings
+make install                  # create .venv from uv.lock
+make hooks                    # git hooks: block commits to main, secret scan, lint
+make check                    # lint + mypy --strict + tests
+make up                       # API + Postgres in Docker → http://127.0.0.1:8000/docs
+```
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/healthz` | Liveness |
+| `GET` | `/readyz` | Readiness (DB reachable) *(iteration 1)* |
+| `POST` | `/api/v1/sensors` | Register a sensor *(iteration 1)* |
+| `POST` | `/api/v1/sensors/{id}/readings` | Ingest readings *(iteration 1)* |
+| `GET` | `/api/v1/metrics/stats` | Query statistics *(iteration 2)* |
+
+Example: *"average temperature and humidity for sensor 1 in the last week"*
+
+```bash
+curl -H "X-API-Key: $KEY" \
+  "http://127.0.0.1:8000/api/v1/metrics/stats?sensor_ids=1&metrics=temperature,humidity&statistic=avg&from=2026-12-08T00:00:00Z&to=2026-12-15T00:00:00Z"
+```
+
+Full spec: [docs/requirements.md](docs/requirements.md).
+
+## Design
+
+- **FastAPI + Pydantic v2**: validation and OpenAPI come from the type hints. [ADR-0001](docs/adr/0001-stack.md)
+- **PostgreSQL, narrow readings table**: one row per `(sensor, metric, recorded_at)`, aggregated in SQL, with idempotent upserts. [ADR-0003](docs/adr/0003-reading-storage-model.md)
+- **"Latest data"** when no range is given = the most recent reading per sensor/metric. [ADR-0002](docs/adr/0002-latest-data-semantics.md)
+- **Errors** as RFC 9457 problem+json; no internals leak.
+
+## Security
+
+See [docs/security.md](docs/security.md): threat model, supply-chain controls (SHA-pinned actions, hash-locked deps with a 7-day cooldown, CodeQL, zizmor, pip-audit, Trivy, gitleaks), repository rules, and guardrails for AI coding agents.
+
+## How this repo is built
+
+- `main` is protected by a ruleset: PRs only, all CI checks must pass, linear history, no force pushes, no bypass (admins included).
+- Each backlog issue is delivered as one small PR. AI agents may draft PRs (see `CLAUDE.md` and `.claude/skills/next-story`), but **every PR is reviewed and merged by the human owner**.
+
+### CI checks (all required)
+| Check | Runs |
+|---|---|
+| `lint` | ruff (incl. bandit rules), ruff format, actionlint, zizmor, hadolint |
+| `typecheck` | mypy `--strict` |
+| `test` | pytest unit + integration against Postgres, coverage ≥ 85 % |
+| `security` | gitleaks (full history), pip-audit, naming hygiene |
+| `docker` | image build, Trivy scan, smoke test as a read-only non-root container |
+| `CodeQL` | security-extended queries |
+| `dependency-review` | blocks vulnerable or copyleft dependencies |
+
+## Dependencies
+
+| Package | Why |
+|---|---|
+| fastapi | HTTP framework, OpenAPI generation |
+| pydantic / pydantic-settings | Validation; typed config from env |
+| uvicorn | ASGI server |
+| *dev:* pytest, pytest-cov, httpx2, ruff, mypy, pip-audit, pre-commit | Tests, lint, types, CVE audit, git hooks |
+
+## Progress
+- [x] Iteration 0: foundations, CI, security tooling, backlog
+- [ ] Iteration 1: ingest
+- [ ] Iteration 2: query
+- [ ] Iteration 3: hardening
+- [ ] Iteration 4: polish
+
+## Not done / next steps
+To be completed at the end of the challenge.

@@ -1,0 +1,8 @@
+# Every change is owned by the repository owner. Workflows, CI config and agent
+# guardrails are called out explicitly because they define the security boundary.
+*                     @Sionnach733
+/.github/             @Sionnach733
+/.claude/             @Sionnach733
+/CLAUDE.md            @Sionnach733
+/Dockerfile           @Sionnach733
+/uv.lock              @Sionnach733

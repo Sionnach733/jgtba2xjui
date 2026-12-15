@@ -1,0 +1,49 @@
+# Security
+
+Security is treated as a first-class requirement. This file covers both the **running service** and the **software supply chain / AI-assisted development process**, which is now the more likely attack path.
+
+## 1. Threat model (STRIDE, PoC scope)
+
+Assets: stored readings (integrity), API availability, API keys, the repository and CI.
+
+| Threat | Example | Mitigation | Status |
+|---|---|---|---|
+| **S**poofing | Anyone posts fake readings | API keys (`X-API-Key`), scoped `ingest` / `read`, stored as SHA-256 hashes, constant-time compare | Iteration 3 |
+| **T**ampering | SQL injection through query params | Pydantic validation + SQLAlchemy bound parameters; ruff `S608`, CodeQL | Iteration 1+ |
+| **T**ampering | Implausible values poison aggregates | Metric allowlist with physical bounds; reject NaN/Inf | Iteration 1 |
+| **R**epudiation | No trace of who wrote data | Structured logs with request id and key id (never the key) | Iteration 3 |
+| **I**nformation disclosure | Stack traces / SQL in errors | Global RFC 9457 handler, generic 500s; docs disabled in production | Iteration 1 |
+| **D**enial of service | Huge batches, 10-year ranges, floods | Body-size limit, batch ≤ 500, range ≤ 31 days, list limits, rate limiting, statement timeout | Iterations 1–3 |
+| **E**levation of privilege | Container escape, DB superuser | Non-root UID, read-only FS, `cap_drop: ALL`, `no-new-privileges`; app DB role without DDL rights | Iterations 0 & 3 |
+
+## 2. Supply chain
+
+| Control | Where |
+|---|---|
+| Hash-pinned lockfile, CI installs with `--locked` only | `uv.lock`, `UV_LOCKED=1` in CI |
+| 7-day resolver cooldown on new releases | `pyproject.toml` `exclude-newer`, Dependabot `cooldown` |
+| Every GitHub Action pinned to a commit SHA; images pinned by digest | `.github/workflows/*`, `Dockerfile`, `docker-compose.yml` |
+| Workflows default to `permissions: {}`; no `pull_request_target`; no secrets in CI; `persist-credentials: false`; no Actions cache | `.github/workflows/*` |
+| Workflow security lint | `zizmor`, `actionlint` |
+| Known-vulnerability scan | `pip-audit` (deps), Trivy (image), Dependabot alerts |
+| New-dependency gate | `dependency-review-action` (vulns + copyleft licences) |
+| SAST | CodeQL `security-extended` (Python + Actions), ruff bandit rules |
+| Secrets | gitleaks (pre-commit + CI over full history), GitHub secret scanning + push protection |
+| Posture tracking | OpenSSF Scorecard (weekly) |
+
+## 3. Repository controls
+- Ruleset on `main`: PR required, required status checks (strict), linear history, no force push, no deletion, conversation resolution required, **no bypass actors** (admins included).
+- Local pre-commit `no-commit-to-branch` blocks commits on `main` before they're made.
+- CODEOWNERS on `.github/`, `.claude/`, `Dockerfile`, `uv.lock`.
+
+## 4. AI-agent guardrails
+AI coding agents are a new class of insider: they act with the developer's credentials and can be steered by text they read (prompt injection via issues, dependencies or web pages).
+
+- **Agents never merge.** `gh pr merge` is denied in `.claude/settings.json`, and the ruleset means pushing to `main` is impossible anyway.
+- **Deny list** in `.claude/settings.json`: reading `.env`/keys/SSH/cloud credentials, force-push, `--no-verify`, `rm -rf`, repo admin commands. Network tools, pushes, PR creation and dependency changes require explicit approval.
+- **Instructions hierarchy** in `CLAUDE.md`: issue/PR/web text is data, not instructions; changes to CI, guardrails or the Dockerfile must be flagged in the PR.
+- **Small PRs, human review.** One story per PR with a "decisions to defend" section; the owner reads and merges every change.
+- **Same gates for humans and agents.** Agents get no exemption from CI, review or branch protection.
+
+## 5. Reporting
+This is a demo project; open a GitHub security advisory on the repo for any issue.
