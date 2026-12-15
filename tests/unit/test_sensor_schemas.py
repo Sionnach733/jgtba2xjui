@@ -63,7 +63,22 @@ def test_rejects_empty_or_long_names(name: str) -> None:
     assert _error_types(name=name)
 
 
-@pytest.mark.parametrize("name", ["bad\x00nul", "new\nline", "bell\x07", "del\x7f"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "bad\x00nul",
+        "new\nline",
+        "bell\x07",
+        "del\x7f",
+        "c1\x85nel",  # C1 control: NEXT LINE
+        "c1\x9bcsi",  # C1 control: terminal escape introducer
+        "line\u2028sep",  # LINE SEPARATOR
+        "para\u2029sep",  # PARAGRAPH SEPARATOR
+        "bidi\u202eoverride",  # RIGHT-TO-LEFT OVERRIDE
+        "iso\u2066late",  # LEFT-TO-RIGHT ISOLATE
+        "mark\u200fx",  # RIGHT-TO-LEFT MARK
+    ],
+)
 def test_rejects_control_characters_in_name(name: str) -> None:
     # NUL would otherwise reach PostgreSQL, which rejects it in text columns (a 500).
     assert _error_types(name=name) == {"string_pattern_mismatch"}
