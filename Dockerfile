@@ -18,7 +18,16 @@ RUN uv sync --locked --no-dev --no-editable
 
 # ---------- runtime stage: no uv, no build tools, non-root ----------
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS runtime
-RUN groupadd --system --gid 10001 app \
+# Apply Debian security fixes newer than the pinned base image, then remove pip: the app
+# never installs packages at runtime, and pip's vendored libraries (urllib3, msgpack,
+# pkg_resources) are otherwise reported as vulnerable dead weight.
+# hadolint ignore=DL3005
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.13/ensurepip \
+    && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build --chown=root:root /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" \
