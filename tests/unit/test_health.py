@@ -27,6 +27,7 @@ def test_readyz_returns_503_problem_when_database_unreachable(client: TestClient
         "title": "Service Unavailable",
         "status": 503,
         "detail": "Database is not reachable.",
+        "instance": f"urn:uuid:{response.headers['x-request-id']}",
     }
 
 
