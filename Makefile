@@ -2,7 +2,7 @@
 .PHONY: help install hooks lint format typecheck test test-unit test-db-up test-db-down audit check up down run migrate
 
 # Disposable integration-test database (docker-compose.test.yml). Never the dev database.
-TEST_DB_PORT ?= 55432
+TEST_DB_PORT ?= 55433
 TEST_COMPOSE = docker compose -f docker-compose.test.yml -p weather-test
 TEST_DATABASE_URL = postgresql+asyncpg://weather:test-only-not-a-secret@127.0.0.1:$(TEST_DB_PORT)/weather_test
 

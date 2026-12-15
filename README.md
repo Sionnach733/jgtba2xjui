@@ -16,14 +16,14 @@ make check                    # lint + mypy --strict + tests
 make up                       # Postgres → migrations → API → http://127.0.0.1:8000/docs
 ```
 
-`make test` starts a disposable, in-memory Postgres (`docker-compose.test.yml`, port 55432;
+`make test` starts a disposable, in-memory Postgres (`docker-compose.test.yml`, port 55433;
 override with `make test TEST_DB_PORT=...`) and runs unit + integration tests against it.
 It never uses the dev database: tests read `WEATHER_TEST_DATABASE_URL`, not the app's
 `WEATHER_DATABASE_URL`, and refuse to run unless the database name ends in `_test`.
 `make test-unit` needs no Docker. `make test-db-down` stops the test database.
 
-If port 5432 is taken by a local Postgres, set `POSTGRES_HOST_PORT` (and the port in
-`WEATHER_DATABASE_URL`) in `.env` before `make up`.
+If port 5432 is taken by a local Postgres, set `POSTGRES_HOST_PORT` (e.g. 55432, and the same
+port in `WEATHER_DATABASE_URL`) in `.env` before `make up`. Avoid 55433, used by the test database.
 
 ## API
 
