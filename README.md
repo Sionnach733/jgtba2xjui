@@ -44,6 +44,24 @@ curl -H "X-API-Key: $KEY" \
 
 Full spec: [docs/requirements.md](docs/requirements.md).
 
+### Errors
+
+Every error, including validation, unknown routes and unexpected failures, is an
+[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json` body. Every
+response carries an `X-Request-ID` header (a UUID you send is echoed; otherwise one is generated).
+
+```json
+{
+  "type": "urn:weather-api:problem:validation",
+  "title": "Unprocessable Content",
+  "status": 422,
+  "detail": "The request is invalid. See 'errors' for details.",
+  "instance": "urn:uuid:3f0e8c4a-6a2b-4c55-9b1e-0d2f6c1a7e90",
+  "errors": [{"loc": ["body", "metrics", "temperature"], "msg": "Input should be less than or equal to 60"}]
+}
+```
+Rejected values are never echoed back, and 500s carry only the request id to quote.
+
 ## Design
 
 - **FastAPI + Pydantic v2**: validation and OpenAPI come from the type hints. [ADR-0001](docs/adr/0001-stack.md)
