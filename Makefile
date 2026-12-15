@@ -1,5 +1,10 @@
 .DEFAULT_GOAL := help
-.PHONY: help install hooks lint format typecheck test test-unit audit check up down run migrate
+.PHONY: help install hooks lint format typecheck test test-unit test-db-up test-db-down audit check up down run migrate
+
+# Disposable integration-test database (docker-compose.test.yml). Never the dev database.
+TEST_DB_PORT ?= 55432
+TEST_COMPOSE = docker compose -f docker-compose.test.yml -p weather-test
+TEST_DATABASE_URL = postgresql+asyncpg://weather:test-only-not-a-secret@127.0.0.1:$(TEST_DB_PORT)/weather_test
 
 help: ## Show targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -21,11 +26,17 @@ format: ## Auto-fix lint and formatting
 typecheck: ## mypy --strict
 	uv run --locked mypy src tests
 
-test: ## All tests + coverage gate (integration tests need WEATHER_DATABASE_URL, e.g. `make up`)
-	uv run --locked pytest
+test: test-db-up ## All tests + coverage gate, against a disposable Postgres (needs Docker)
+	WEATHER_TEST_DATABASE_URL=$(TEST_DATABASE_URL) uv run --locked pytest
 
-test-unit: ## Unit tests only
+test-unit: ## Unit tests only (no Docker, no coverage gate)
 	uv run --locked pytest tests/unit --no-cov
+
+test-db-up: ## Start the disposable test database (in-memory, loopback only)
+	POSTGRES_TEST_HOST_PORT=$(TEST_DB_PORT) $(TEST_COMPOSE) up -d --wait
+
+test-db-down: ## Stop the test database (its data is discarded)
+	$(TEST_COMPOSE) down
 
 audit: ## Known-vulnerability scan of locked dependencies
 	uv export --locked --no-emit-project --format requirements-txt > .audit-requirements.txt

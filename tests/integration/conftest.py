@@ -1,4 +1,8 @@
-"""Integration fixtures: a real PostgreSQL from WEATHER_DATABASE_URL.
+"""Integration fixtures: a disposable PostgreSQL from WEATHER_TEST_DATABASE_URL.
+
+A separate variable from the app's WEATHER_DATABASE_URL, so the suite (which drops tables
+in the migration round-trip test) can never run against a dev or production database by
+accident. `make test` starts one with docker-compose.test.yml.
 
 Migrations are applied once per test session. Each test gets a connection inside an
 outer transaction that is rolled back afterwards, so tests never see each other's data.
@@ -9,16 +13,28 @@ from collections.abc import AsyncIterator
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
+from tests.conftest import TEST_DATABASE_URL_ENV
 from weather_api.config import Settings
 from weather_api.db.engine import build_engine
 from weather_api.db.migrate import upgrade_to_head
 
+REQUIRED_DB_NAME_SUFFIX = "_test"
+
 
 @pytest.fixture(scope="session")
 def db_settings() -> Settings:
-    return Settings(environment="test", database_url=SecretStr(os.environ["WEATHER_DATABASE_URL"]))
+    url = os.environ[TEST_DATABASE_URL_ENV]
+    database = make_url(url).database or ""
+    if not database.endswith(REQUIRED_DB_NAME_SUFFIX):
+        pytest.exit(
+            f"Refusing to run integration tests against database {database!r}: the suite drops "
+            f"tables, so the database name must end with {REQUIRED_DB_NAME_SUFFIX!r}.",
+            returncode=2,
+        )
+    return Settings(environment="test", database_url=SecretStr(url))
 
 
 @pytest.fixture(scope="session")

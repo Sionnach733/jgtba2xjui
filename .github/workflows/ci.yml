@@ -81,7 +81,7 @@ jobs:
           --health-cmd "pg_isready -U weather -d weather_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      WEATHER_DATABASE_URL: postgresql+asyncpg://weather:ci-only-not-a-secret@localhost:5432/weather_test
+      WEATHER_TEST_DATABASE_URL: postgresql+asyncpg://weather:ci-only-not-a-secret@localhost:5432/weather_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,0 +1,22 @@
+# Disposable PostgreSQL for integration tests (`make test`). Separate file and project name
+# from the dev stack, so tests can never touch dev data and need no .env.
+#
+# Data lives in tmpfs and durability is switched off: fast, and gone when the container stops.
+# The password is a fixed, non-secret value: the port is bound to loopback and holds no data.
+services:
+  db-test:
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    environment:
+      POSTGRES_DB: weather_test
+      POSTGRES_USER: weather
+      POSTGRES_PASSWORD: test-only-not-a-secret
+    ports:
+      - "127.0.0.1:${POSTGRES_TEST_HOST_PORT:-55432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U weather -d weather_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
