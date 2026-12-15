@@ -52,11 +52,16 @@ class Problem(BaseModel):
     errors: Annotated[list[ProblemFieldError] | None, Field(default=None)] = None
 
 
+def problem_doc(description: str) -> dict[str, Any]:
+    """OpenAPI ``responses`` entry for an error documented as problem+json."""
+    return {"model": Problem, "content": {PROBLEM_JSON: {}}, "description": description}
+
+
 # Registered on the app so every route documents problem+json (and FastAPI skips its own
 # HTTPValidationError schema for 422).
 PROBLEM_RESPONSES: dict[int | str, dict[str, Any]] = {
-    422: {"model": Problem, "content": {PROBLEM_JSON: {}}, "description": "Validation error"},
-    500: {"model": Problem, "content": {PROBLEM_JSON: {}}, "description": "Internal error"},
+    422: problem_doc("Validation error"),
+    500: problem_doc("Internal error"),
 }
 
 

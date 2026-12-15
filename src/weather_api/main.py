@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from weather_api import __version__
-from weather_api.api import health
+from weather_api.api import health, sensors
 from weather_api.api.problems import (
     PROBLEM_RESPONSES,
     install_problem_openapi,
@@ -50,4 +50,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_problem_handlers(app)
     install_problem_openapi(app)
     app.include_router(health.router)
+    app.include_router(sensors.router)
     return app
