@@ -9,8 +9,12 @@ Every `/api/v1` endpoint reads or writes sensor data and must be restricted (NFR
 - **Static API keys** in the `X-API-Key` header, each with an id and a set of **scopes**: `ingest`, `read`.
 - **Only SHA-256 hashes are configured** (`WEATHER_API_KEYS=key_id:sha256hex:scopes,...`). Plaintext keys exist only on the client. `make api-key` mints a 256-bit key and prints its config entry.
 - **Verification:** hash the presented key, compare against **every** configured hash with `hmac.compare_digest` without stopping at the first match, and drop oversized inputs before hashing.
-- **One enforcement point:** a dependency on the `/api/v1` parent router. The required scope comes from the HTTP method (`GET`/`HEAD` → `read`; `POST`/`PUT`/`PATCH`/`DELETE` → `ingest`; anything else → 403). A test sends an unauthenticated request to every documented `/api/v1` operation and expects 401.
-- **Responses:** missing or invalid key → 401 with an identical body and `WWW-Authenticate`, so callers can't tell "no such key" from "no key". A valid key without the scope → 403. Auth runs before body validation, so unauthenticated callers learn nothing about the schema.
+- **One rule, two layers.** `check_api_key()` decides; the required scope comes from the HTTP method (`GET`/`HEAD` → `read`; `POST`/`PUT`/`PATCH`/`DELETE` → `ingest`; anything else → 403).
+  1. **ASGI middleware on the `/api/v1` prefix** applies it before routing and before the body is read. Unknown paths, disallowed methods and malformed JSON all get 401 without a key, so anonymous callers can't map routes (no 404/405), learn the schema (no 422), or make the server read a large body.
+  2. **A dependency on the `/api/v1` parent router** applies it again, as defence in depth if the middleware were removed. It also publishes the scheme in OpenAPI.
+
+  Tests send unauthenticated requests to every documented `/api/v1` operation and to unknown paths and methods, and expect 401.
+- **Responses:** missing or invalid key → 401 with an identical body and `WWW-Authenticate`, so callers can't tell "no such key" from "no key". A valid key without the scope → 403.
 - **Fail closed:** with no keys configured, every `/api/v1` request is refused.
 
 ## Why SHA-256 and not bcrypt/argon2

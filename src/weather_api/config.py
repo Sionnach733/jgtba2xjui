@@ -12,7 +12,14 @@ ASYNC_DRIVER_PREFIX = "postgresql+asyncpg://"
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="WEATHER_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="WEATHER_",
+        env_file=".env",
+        extra="ignore",
+        # Settings hold credentials: a startup error must never print the offending value
+        # (e.g. a DATABASE_URL with the wrong driver still contains the password).
+        hide_input_in_errors=True,
+    )
 
     app_name: str = "Weather Sensor Metrics API"
     environment: Literal["local", "test", "production"] = "local"

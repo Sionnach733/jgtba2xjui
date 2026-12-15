@@ -146,3 +146,22 @@ def test_keygen_cli_rejects_bad_input(args: list[str]) -> None:
         main(args)
 
     assert excinfo.value.code != 0
+
+
+@pytest.mark.parametrize(
+    ("env", "value", "secret_part"),
+    [
+        ("WEATHER_API_KEYS", "gw:" + "d" * 64 + ":superuser", "d" * 16),  # pydantic truncates
+        ("WEATHER_DATABASE_URL", "postgresql://user:hunter2-pw@db/weather", "hunter2-pw"),
+    ],
+)
+def test_startup_errors_from_environment_do_not_echo_values(
+    monkeypatch: pytest.MonkeyPatch, env: str, value: str, secret_part: str
+) -> None:
+    monkeypatch.setenv("WEATHER_DATABASE_URL", "postgresql+asyncpg://u@h/d")
+    monkeypatch.setenv(env, value)
+
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(_env_file=None)
+
+    assert secret_part not in str(excinfo.value)

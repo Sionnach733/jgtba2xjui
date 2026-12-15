@@ -176,3 +176,47 @@ def test_openapi_declares_api_key_scheme_on_v1_only(client: TestClient) -> None:
     assert "security" not in spec["paths"]["/healthz"]["get"]
     responses = spec["paths"]["/api/v1/sensors"]["post"]["responses"]
     assert {"401", "403"} <= set(responses)
+
+
+# --- enforced before routing and before the body is read (code review on #27) ---------------
+
+
+def test_malformed_json_without_key_is_401_not_422(anon_client: TestClient) -> None:
+    response = anon_client.post(
+        "/api/v1/sensors", content=b"{bad", headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/v1/metrics/stats"),  # route that doesn't exist (yet)
+        ("GET", "/api/v1/nope/deeper"),
+        ("DELETE", "/api/v1/sensors"),  # method that isn't allowed
+        ("GET", "/api/v1"),
+    ],
+)
+def test_unknown_paths_and_methods_without_key_are_401(
+    anon_client: TestClient, method: str, path: str
+) -> None:
+    response = anon_client.request(method, path)
+
+    assert response.status_code == 401
+    assert "allow" not in response.headers
+
+
+def test_unknown_path_with_valid_key_is_404(anon_client: TestClient) -> None:
+    assert anon_client.get("/api/v1/nope", headers=_key(READ_KEY)).status_code == 404
+
+
+def test_prefix_match_is_exact(anon_client: TestClient) -> None:
+    # "/api/v1x" is not under /api/v1; it is simply an unknown route.
+    assert anon_client.get("/api/v1x/sensors").status_code == 404
+
+
+def test_rejected_request_carries_request_id(anon_client: TestClient) -> None:
+    response = anon_client.get("/api/v1/sensors")
+
+    assert response.json()["instance"] == f"urn:uuid:{response.headers['x-request-id']}"
