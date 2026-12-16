@@ -62,6 +62,9 @@ Full spec: [docs/requirements.md](docs/requirements.md).
 ### Limits and headers
 Request bodies are capped at 256 KiB (`WEATHER_MAX_REQUEST_BODY_BYTES`) and refused with 413 before parsing. Every response carries strict security headers (`nosniff`, `no-store`, `no-referrer`, a deny-all CSP). There is no CORS by design (see [docs/security.md](docs/security.md)).
 
+### Rate limits
+Per API key and scope: 600 reads and 300 ingest requests per minute (bursts up to that size). Failed authentication is limited to 60 per minute per client IP. Over the limit: 429 problem+json with `Retry-After`. Configurable via `WEATHER_RATE_LIMIT_*`; limits are per instance ([ADR-0005](docs/adr/0005-rate-limiting.md)).
+
 ### Errors
 
 Every error, including validation, unknown routes and unexpected failures, is an

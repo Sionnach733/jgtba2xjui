@@ -13,6 +13,7 @@ router = APIRouter(
     responses={
         401: problem_doc("Missing or invalid API key"),
         403: problem_doc("API key lacks the required scope"),
+        429: problem_doc("Rate limit exceeded; see the Retry-After header"),
     },
 )
 router.include_router(sensors.router)
