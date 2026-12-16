@@ -125,7 +125,7 @@ def domain_error_response(request: Request, exc: DomainError) -> JSONResponse:
         detail=exc.detail,
         type_uri=exc.type_uri(),
         errors=exc.errors,
-        headers=dict(exc.headers) or None,
+        headers=exc.response_headers or None,
     )
 
 

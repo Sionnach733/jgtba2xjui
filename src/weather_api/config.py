@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     # NFR1. The largest legitimate request (a full batch, pretty-printed) is well under this.
     max_request_body_bytes: Annotated[int, Field(ge=1024, le=10 * 1024 * 1024)] = 256 * 1024
 
+    # Rate limits (NFR4, ADR-0005): token buckets per API key and scope; failed authentication
+    # is limited per client IP. Per process: with N instances the effective limit is N times.
+    rate_limit_enabled: bool = True
+    rate_limit_read_per_minute: Annotated[int, Field(ge=1, le=100_000)] = 600
+    rate_limit_ingest_per_minute: Annotated[int, Field(ge=1, le=100_000)] = 300
+    rate_limit_unauthenticated_per_minute: Annotated[int, Field(ge=1, le=100_000)] = 60
+
     # Comma-separated key_id:sha256hex:scopes entries (see weather_api.security.api_keys).
     # Empty by default: with no keys configured every /api/v1 request is refused (fail closed).
     api_keys: SecretStr = SecretStr("")

@@ -7,7 +7,7 @@ class carries the status and problem type it maps to, so the mapping lives in on
 ``detail`` is shown to clients: it must be written for them and never include internals.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import ClassVar
@@ -32,10 +32,18 @@ class DomainError(Exception):
     # Extra response headers this error requires (e.g. WWW-Authenticate on 401).
     headers: ClassVar[MappingProxyType[str, str]] = MappingProxyType({})
 
-    def __init__(self, detail: str, *, errors: Sequence[FieldError] = ()) -> None:
+    def __init__(
+        self,
+        detail: str,
+        *,
+        errors: Sequence[FieldError] = (),
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.detail = detail
         self.errors = tuple(errors)
+        # The class's fixed headers plus any this occurrence needs (e.g. Retry-After).
+        self.response_headers = {**type(self).headers, **(headers or {})}
 
     @classmethod
     def type_uri(cls) -> str:
@@ -64,6 +72,18 @@ class ForbiddenError(DomainError):
     status = 403
     title = "Forbidden"
     type_slug = "forbidden"
+
+
+class RateLimitedError(DomainError):
+    status = 429
+    title = "Too Many Requests"
+    type_slug = "rate-limited"
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__(
+            f"Rate limit exceeded; retry after {retry_after_s} s.",
+            headers={"Retry-After": str(retry_after_s)},
+        )
 
 
 class ConflictError(DomainError):

@@ -12,7 +12,7 @@ from fastapi import FastAPI
 
 from weather_api import __version__
 from weather_api.api import health, v1
-from weather_api.api.auth import API_KEYS_STATE_KEY, ApiKeyMiddleware
+from weather_api.api.auth import API_KEYS_STATE_KEY, ApiKeyMiddleware, RateLimits
 from weather_api.api.body_limit import BodySizeLimitMiddleware
 from weather_api.api.connection import CloseOnUnreadBodyMiddleware
 from weather_api.api.problems import (
@@ -24,7 +24,7 @@ from weather_api.api.request_id import RequestIdMiddleware
 from weather_api.api.security_headers import SecurityHeadersMiddleware
 from weather_api.config import Settings, get_settings
 from weather_api.db.engine import build_engine, build_sessionmaker
-from weather_api.security.api_keys import parse_api_keys
+from weather_api.security.api_keys import Scope, parse_api_keys
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -59,7 +59,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # is decided before any body is read or size-checked; and any response sent before the
     # body was read closes the connection instead of draining the upload.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
-    app.add_middleware(ApiKeyMiddleware, keys=api_keys)
+    limits = (
+        RateLimits(
+            per_scope={
+                Scope.READ: settings.rate_limit_read_per_minute,
+                Scope.INGEST: settings.rate_limit_ingest_per_minute,
+            },
+            unauthenticated=settings.rate_limit_unauthenticated_per_minute,
+        )
+        if settings.rate_limit_enabled
+        else None
+    )
+    app.add_middleware(ApiKeyMiddleware, keys=api_keys, limits=limits)
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(SecurityHeadersMiddleware, docs_url=app.docs_url)
     app.add_middleware(CloseOnUnreadBodyMiddleware)

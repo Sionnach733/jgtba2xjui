@@ -13,7 +13,7 @@ Assets: stored readings (integrity), API availability, API keys, the repository 
 | **T**ampering | Implausible values poison aggregates | Metric allowlist with physical bounds; reject NaN/Inf | Iteration 1 |
 | **R**epudiation | No trace of who wrote data | Request id on every response; key id (never the key) on request state and error logs; full structured access log | Partly (logs: iteration 3) |
 | **I**nformation disclosure | Stack traces / SQL in errors | Global RFC 9457 handler, generic 500s; docs disabled in production | Iteration 1 |
-| **D**enial of service | Huge bodies or batches, 10-year ranges, floods | 256 KiB body limit (413 before parsing, also for chunked uploads), batch ≤ 500, stats queries ≤ 50 sensors (explicit or "all") × ≤ 10 metrics × ≤ 31 days on an index range scan, statement timeout, uvicorn concurrency/keep-alive/header-size limits, early rejections close the connection (no draining of unread uploads); rate limiting still to come | Partly |
+| **D**enial of service | Huge bodies or batches, 10-year ranges, floods | 256 KiB body limit (413 before parsing, also for chunked uploads), batch ≤ 500, stats queries ≤ 50 sensors (explicit or "all") × ≤ 10 metrics × ≤ 31 days on an index range scan, statement timeout, uvicorn concurrency/keep-alive/header-size limits, early rejections close the connection (no draining of unread uploads), rate limits per API key and scope and per IP for failed auth ([ADR-0005](adr/0005-rate-limiting.md); per process) | Done (per instance) |
 | **E**levation of privilege | Container escape, DB superuser | Non-root UID, read-only FS, `cap_drop: ALL`, `no-new-privileges`; app DB role without DDL rights | Iterations 0 & 3 |
 
 ### Response headers and browsers
