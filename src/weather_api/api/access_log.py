@@ -21,6 +21,11 @@ logger = logging.getLogger(ACCESS_LOGGER)
 # Orchestrators poll these every few seconds; keep them out of INFO-level logs.
 QUIET_PATHS = frozenset({"/healthz", "/readyz"})
 
+# Anyone can send a 16 KiB request line (even to an unknown, unauthenticated path), so
+# logged values are capped: one request can't write an arbitrarily large log line.
+MAX_LOGGED_PATH = 512
+MAX_LOGGED_METHOD = 16
+
 
 class AccessLogMiddleware:
     def __init__(self, app: ASGIApp) -> None:
@@ -45,14 +50,16 @@ class AccessLogMiddleware:
         finally:
             # Inner middlewares store these on the shared scope state.
             request_state = scope.get("state", {})
+            path: str = scope["path"]  # path only: the query string is never logged
             logger.log(
-                logging.DEBUG if scope["path"] in QUIET_PATHS else logging.INFO,
+                logging.DEBUG if path in QUIET_PATHS else logging.INFO,
                 "request",
                 extra={
                     "request_id": request_state.get(state.REQUEST_ID),
                     "key_id": request_state.get(state.API_KEY_ID),
-                    "method": scope["method"],
-                    "path": scope["path"],  # path only: the query string is never logged
+                    "method": scope["method"][:MAX_LOGGED_METHOD],
+                    "path": path[:MAX_LOGGED_PATH],
+                    "path_truncated": len(path) > MAX_LOGGED_PATH,
                     "status": status,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 2),
                 },

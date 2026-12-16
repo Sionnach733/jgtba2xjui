@@ -60,6 +60,8 @@ def configure_logging(settings: Settings) -> None:
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
+        # uvicorn's dictConfig pins these at INFO; NOTSET makes them follow the root level.
+        logger.setLevel(logging.NOTSET)
     access = logging.getLogger("uvicorn.access")
     access.handlers.clear()
     access.disabled = True

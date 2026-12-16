@@ -18,6 +18,9 @@ def build_engine(settings: Settings) -> AsyncEngine:
         settings.database_url.get_secret_value(),
         pool_size=settings.db_pool_size,
         pool_pre_ping=True,
+        # Keep statement parameters (request values) out of exception messages, which end up
+        # in tracebacks in the logs.
+        hide_parameters=True,
         connect_args={
             "timeout": settings.db_connect_timeout_s,
             # Server-side cap on every statement: a runaway query can't hold a connection.

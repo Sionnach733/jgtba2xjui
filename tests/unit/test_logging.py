@@ -10,7 +10,9 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 from tests.conftest import FULL_KEY, READ_KEY
+from weather_api.api.access_log import MAX_LOGGED_PATH
 from weather_api.config import Settings
+from weather_api.db.engine import build_engine
 from weather_api.logs import ACCESS_LOGGER, JsonFormatter, configure_logging
 from weather_api.main import create_app
 from weather_api.security.api_keys import API_KEY_HEADER
@@ -196,3 +198,42 @@ def test_app_factory_leaves_logging_alone_in_tests(settings: Settings) -> None:
     create_app(settings)
 
     assert logging.getLogger().handlers == before
+
+
+# --- code review on #36 -------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("restore_logging")
+@pytest.mark.parametrize("level", ["WARNING", "DEBUG"])
+def test_uvicorn_loggers_follow_the_configured_level(settings: Settings, level: str) -> None:
+    logging.getLogger("uvicorn.error").setLevel(logging.INFO)  # what uvicorn's dictConfig does
+
+    configure_logging(settings.model_copy(update={"log_level": level}))
+
+    for name in ("uvicorn", "uvicorn.error"):
+        assert logging.getLogger(name).getEffectiveLevel() == logging.getLevelName(level)
+
+
+def test_long_paths_are_truncated_in_the_access_log(
+    client: TestClient, capture: pytest.LogCaptureFixture
+) -> None:
+    client.get("/" + "a" * 10_000)
+
+    (record,) = _access(capture)
+    assert len(record.__dict__["path"]) == MAX_LOGGED_PATH
+    assert record.__dict__["path_truncated"] is True
+
+
+def test_normal_paths_are_not_marked_truncated(
+    client: TestClient, capture: pytest.LogCaptureFixture
+) -> None:
+    client.get("/healthz")
+
+    (record,) = _access(capture)
+    assert record.__dict__["path_truncated"] is False
+
+
+def test_database_errors_hide_bound_parameters(settings: Settings) -> None:
+    # SQLAlchemy puts statement parameters (request values) into error messages, which
+    # reach tracebacks in the logs; the engine must hide them.
+    assert build_engine(settings).sync_engine.hide_parameters is True
