@@ -6,8 +6,9 @@ x-app: &app
   image: weather-api:local
   environment: &app-env
     WEATHER_ENVIRONMENT: local
+    # The API connects as weather_app: rows only, no DDL, no DELETE (NFR4).
     # Local-only credentials from .env. Must be URL-safe (no @ : / % in the password).
-    WEATHER_DATABASE_URL: postgresql+asyncpg://weather:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/weather
+    WEATHER_DATABASE_URL: postgresql+asyncpg://weather_app:${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}@db:5432/weather
     # Hashed keys only (make api-key). Empty = every /api/v1 request is refused.
     WEATHER_API_KEYS: ${WEATHER_API_KEYS:-}
   read_only: true
@@ -23,12 +24,18 @@ services:
     environment:
       POSTGRES_DB: weather
       POSTGRES_USER: weather
+      # Bootstrap superuser: used only by the init scripts below, never by the app.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
+      # Role passwords for docker/postgres/init/10-roles.sh (first start only).
+      POSTGRES_MIGRATOR_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:?set POSTGRES_MIGRATOR_PASSWORD in .env}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?set POSTGRES_APP_PASSWORD in .env}
     ports:
       # Loopback only: never expose the DB on the LAN. Override the host port if 5432 is taken.
       - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Roles and grants, applied once when the volume is first initialised.
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U weather -d weather"]
       interval: 5s
@@ -39,6 +46,10 @@ services:
   migrate:
     <<: *app
     command: ["python", "-m", "weather_api.db.migrate"]
+    environment:
+      <<: *app-env
+      # Migrations run as the schema owner; the API never holds DDL rights.
+      WEATHER_DATABASE_URL: postgresql+asyncpg://weather_migrator:${POSTGRES_MIGRATOR_PASSWORD:?set POSTGRES_MIGRATOR_PASSWORD in .env}@db:5432/weather
     restart: "no"
     depends_on:
       db:
@@ -50,7 +61,7 @@ services:
       <<: *app-env
       WEATHER_DOCS_ENABLED: "true"
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
