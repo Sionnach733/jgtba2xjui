@@ -9,13 +9,13 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Self
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
-    field_validator,
     model_validator,
 )
 
@@ -145,37 +145,75 @@ def _iso8601_string_only(value: object) -> object:
     raise ValueError(msg)
 
 
+def _utc_in_plausible_range(value: datetime) -> datetime:
+    try:
+        value = value.astimezone(UTC)
+    except OverflowError:  # e.g. year 9999 with a negative offset; not a ValueError
+        msg = "recorded_at is out of range"
+        raise ValueError(msg) from None
+    if value < MIN_RECORDED_AT:
+        msg = f"recorded_at must not be before {MIN_RECORDED_AT.date().isoformat()}"
+        raise ValueError(msg)
+    if value > datetime.now(UTC) + MAX_CLOCK_SKEW:
+        msg = "recorded_at is more than 5 minutes in the future"
+        raise ValueError(msg)
+    return value
+
+
+# One definition of a valid measurement time, shared by single and batch submissions:
+# ISO 8601 with an offset, normalised to UTC, between MIN_RECORDED_AT and now + 5 minutes.
+RecordedAt = Annotated[
+    AwareDatetime,
+    BeforeValidator(_iso8601_string_only),
+    AfterValidator(_utc_in_plausible_range),
+    Field(
+        strict=False,
+        description="When the values were measured: ISO 8601 with a timezone offset.",
+        examples=["2026-12-16T09:00:00Z"],
+    ),
+]
+
+
 class ReadingCreate(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    recorded_at: Annotated[AwareDatetime | None, BeforeValidator(_iso8601_string_only)] = Field(
+    recorded_at: RecordedAt | None = Field(
         default=None,
-        strict=False,
         description=(
             "When the values were measured: ISO 8601 with a timezone offset. "
             "Defaults to the server's receive time. At most 5 minutes in the future."
         ),
-        examples=["2026-12-16T09:00:00Z"],
     )
     metrics: MetricValues
 
-    @field_validator("recorded_at")
-    @classmethod
-    def _utc_and_not_in_future(cls, value: datetime | None) -> datetime | None:
-        if value is None:
-            return None
-        try:
-            value = value.astimezone(UTC)
-        except OverflowError:  # e.g. year 9999 with a negative offset; not a ValueError
-            msg = "recorded_at is out of range"
-            raise ValueError(msg) from None
-        if value < MIN_RECORDED_AT:
-            msg = f"recorded_at must not be before {MIN_RECORDED_AT.date().isoformat()}"
-            raise ValueError(msg)
-        if value > datetime.now(UTC) + MAX_CLOCK_SKEW:
-            msg = "recorded_at is more than 5 minutes in the future"
-            raise ValueError(msg)
-        return value
+
+MAX_BATCH_SIZE = 500
+
+
+class BatchItem(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    recorded_at: RecordedAt  # required in a batch: items are buffered, "now" would be wrong
+    metrics: MetricValues
+
+
+class ReadingBatchCreate(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    readings: Annotated[
+        list[BatchItem],
+        Field(
+            min_length=1,
+            max_length=MAX_BATCH_SIZE,
+            description=f"1 to {MAX_BATCH_SIZE} readings, stored all-or-nothing.",
+        ),
+    ]
+
+
+class BatchStored(BaseModel):
+    stored: int = Field(
+        description="Distinct (metric, recorded_at) values written, inserted or overwritten."
+    )
 
 
 class ReadingsOut(BaseModel):
