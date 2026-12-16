@@ -9,6 +9,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from weather_api.security.api_keys import parse_api_keys
 
 ASYNC_DRIVER_PREFIX = "postgresql+asyncpg://"
+DB_POOL_SIZE_MAX = 20
+DB_MAX_OVERFLOW_MAX = 20
 
 
 class Settings(BaseSettings):
@@ -32,7 +34,10 @@ class Settings(BaseSettings):
     database_url: SecretStr
     db_statement_timeout_ms: Annotated[int, Field(ge=1, le=60_000)] = 5_000
     db_connect_timeout_s: Annotated[float, Field(gt=0, le=30)] = 5.0
-    db_pool_size: Annotated[int, Field(ge=1, le=50)] = 5
+    # Per instance, at most pool + overflow connections; keep instances x that below the
+    # weather_app CONNECTION LIMIT in docker/postgres/init/10-roles.sh (a test checks one).
+    db_pool_size: Annotated[int, Field(ge=1, le=DB_POOL_SIZE_MAX)] = 5
+    db_max_overflow: Annotated[int, Field(ge=0, le=DB_MAX_OVERFLOW_MAX)] = 5
     readiness_timeout_s: Annotated[float, Field(gt=0, le=10)] = 2.0
     # /readyz reuses its result this long, so a flood of probes can't drain the DB pool.
     readiness_cache_s: Annotated[float, Field(ge=0, le=10)] = 1.0

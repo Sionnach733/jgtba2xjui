@@ -17,6 +17,7 @@ def build_engine(settings: Settings) -> AsyncEngine:
     return create_async_engine(
         settings.database_url.get_secret_value(),
         pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
         pool_pre_ping=True,
         # Keep statement parameters (request values) out of exception messages, which end up
         # in tracebacks in the logs.

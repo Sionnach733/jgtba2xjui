@@ -37,7 +37,9 @@ services:
       # Roles and grants, applied once when the volume is first initialised.
       - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U weather -d weather"]
+      # Over TCP: during first-start init the image runs a temporary server on the Unix socket
+      # only, which would report "ready" before the real server accepts connections.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U weather -d weather"]
       interval: 5s
       timeout: 3s
       retries: 10

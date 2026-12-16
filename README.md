@@ -16,7 +16,7 @@ make check                    # lint + mypy --strict + tests
 make up                       # Postgres → migrations → API → http://127.0.0.1:8000/docs
 ```
 
-**Database roles:** the API never connects as a superuser. On first start the database creates `weather_migrator` (owns the schema; the `migrate` service runs Alembic as it) and `weather_app` (the API: read/insert/update rows only). Set `POSTGRES_MIGRATOR_PASSWORD` and `POSTGRES_APP_PASSWORD` in `.env`. The roles are created only when the volume is first initialised: on an existing volume run `docker compose down -v` once (this deletes local data).
+**Database roles:** the API never connects as a superuser. On first start the database creates `weather_migrator` (owns the schema; the `migrate` service runs Alembic as it) and `weather_app` (the API: read/insert/update rows only). Set `POSTGRES_MIGRATOR_PASSWORD` and `POSTGRES_APP_PASSWORD` in `.env`. The roles are created only when the volume is first initialised: on an existing volume run `docker compose down -v` once (this deletes local data). For `make run` on the host, point `WEATHER_DATABASE_URL` in `.env` at `weather_app`. `make migrate` may use `weather_migrator` or the superuser: migrations always switch to `weather_migrator`, so it owns every object and the API role keeps its grants.
 
 `make test` starts a disposable, in-memory Postgres (`docker-compose.test.yml`, port 55433;
 override with `make test TEST_DB_PORT=...`) and runs unit + integration tests against it.
