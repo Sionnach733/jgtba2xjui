@@ -13,8 +13,13 @@ Assets: stored readings (integrity), API availability, API keys, the repository 
 | **T**ampering | Implausible values poison aggregates | Metric allowlist with physical bounds; reject NaN/Inf | Iteration 1 |
 | **R**epudiation | No trace of who wrote data | Request id on every response; key id (never the key) on request state and error logs; full structured access log | Partly (logs: iteration 3) |
 | **I**nformation disclosure | Stack traces / SQL in errors | Global RFC 9457 handler, generic 500s; docs disabled in production | Iteration 1 |
-| **D**enial of service | Huge batches, 10-year ranges, floods | Body-size limit, batch ≤ 500, range ≤ 31 days, list limits, rate limiting, statement timeout | Iterations 1–3 |
+| **D**enial of service | Huge bodies or batches, 10-year ranges, floods | 256 KiB body limit (413 before parsing, also for chunked uploads), batch ≤ 500, list limits, statement timeout, uvicorn concurrency/keep-alive/header-size limits, early rejections close the connection (no draining of unread uploads); range ≤ 31 days and rate limiting still to come | Partly |
 | **E**levation of privilege | Container escape, DB superuser | Non-root UID, read-only FS, `cap_drop: ALL`, `no-new-privileges`; app DB role without DDL rights | Iterations 0 & 3 |
+
+### Response headers and browsers
+Every response, including errors and 500s, carries `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`. Swagger UI (`/docs`, local only) gets a CSP listing exactly the CDN sources it loads; checked in Chrome with no violations.
+
+There is **no CORS** on purpose: clients are sensors and servers, not browser apps on other origins, so browsers keep their same-origin protection. HSTS belongs at the TLS-terminating load balancer. uvicorn has no request-read timeout, so slow-loris protection also comes from the proxy in front.
 
 ## 2. Supply chain
 

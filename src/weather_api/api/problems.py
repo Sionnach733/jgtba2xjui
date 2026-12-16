@@ -20,6 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from weather_api.api import state
 from weather_api.api.request_id import REQUEST_ID_HEADER
+from weather_api.api.security_headers import SECURITY_HEADERS
 from weather_api.errors import (
     ABOUT_BLANK,
     DomainError,
@@ -92,8 +93,9 @@ def problem_response(
     }
     if errors:
         body["errors"] = [{"loc": list(e.loc), "msg": e.msg} for e in errors]
-    # Set explicitly: the 500 handler runs outside RequestIdMiddleware's send wrapper.
-    all_headers = {**(headers or {}), REQUEST_ID_HEADER: request_id}
+    # Set explicitly: the 500 handler runs in Starlette's outermost error middleware, outside
+    # our request-id and security-header middlewares' send wrappers.
+    all_headers = {**SECURITY_HEADERS, **(headers or {}), REQUEST_ID_HEADER: request_id}
     return JSONResponse(body, status_code=status, media_type=PROBLEM_JSON, headers=all_headers)
 
 
