@@ -52,11 +52,43 @@ make api-key ID=local SCOPES=ingest,read
 ```
 Several entries can be configured (comma-separated) for rotation or per-client keys.
 
-Example: *"average temperature and humidity for sensor 1 in the last week"*
+### Try it in five minutes
 
 ```bash
-curl -H "X-API-Key: $KEY" \
-  "http://127.0.0.1:8000/api/v1/metrics/stats?sensor_ids=1&metrics=temperature,humidity&statistic=avg&from=2026-12-08T00:00:00Z&to=2026-12-15T00:00:00Z"
+make api-key ID=demo SCOPES=ingest,read     # put the printed entry in .env as WEATHER_API_KEYS
+make up                                      # (re)start with the key configured
+export KEY=wxk_...                           # the printed key
+WEATHER_SEED_API_KEY=$KEY make seed          # 3 sensors x 30 days of hourly readings, via the API
+```
+
+The seeded sensors are `dublin-01`, `galway-01` and `cork-01`. Every request below is also in [`examples/requests.http`](examples/requests.http) (VS Code REST Client / JetBrains), along with the error cases.
+
+The brief's example, *"average temperature and humidity for sensor 1 in the last week"*:
+
+```bash
+curl -sG http://127.0.0.1:8000/api/v1/metrics/stats -H "X-API-Key: $KEY" \
+  --data-urlencode "sensor_ids=dublin-01" --data-urlencode "metrics=temperature,humidity" \
+  --data-urlencode "statistic=avg" \
+  --data-urlencode "from=$(date -u -v-7d +%Y-%m-%dT00:00:00Z 2>/dev/null || date -u -d '7 days ago' +%Y-%m-%dT00:00:00Z)" \
+  --data-urlencode "to=$(date -u +%Y-%m-%dT00:00:00Z)"
+```
+
+More:
+
+```bash
+# Latest values for two sensors (no from/to)
+curl -sG http://127.0.0.1:8000/api/v1/metrics/stats -H "X-API-Key: $KEY" \
+  --data-urlencode "sensor_ids=dublin-01,galway-01" --data-urlencode "metrics=temperature,pressure"
+
+# Register a sensor and submit a reading
+curl -s http://127.0.0.1:8000/api/v1/sensors -H "X-API-Key: $KEY" -H 'content-type: application/json' \
+  -d '{"id": "kerry-01", "name": "Kerry Head"}'
+curl -s http://127.0.0.1:8000/api/v1/sensors/kerry-01/readings -H "X-API-Key: $KEY" \
+  -H 'content-type: application/json' -d '{"metrics": {"temperature": 7.4, "humidity": 88}}'
+
+# Errors are problem+json: unknown metric and out-of-range value -> 422 naming each field
+curl -s http://127.0.0.1:8000/api/v1/sensors/kerry-01/readings -H "X-API-Key: $KEY" \
+  -H 'content-type: application/json' -d '{"metrics": {"temperature": 99, "mood": 3}}'
 ```
 
 Full spec: [docs/requirements.md](docs/requirements.md).
