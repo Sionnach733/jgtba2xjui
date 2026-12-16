@@ -89,6 +89,11 @@ def test_buckets_are_independent(clock: FakeClock) -> None:
     assert limiter.hit("b", per_minute=1).allowed
 
 
+def test_empty_limiter_is_still_truthy_when_injected(clock: FakeClock) -> None:
+    # Regression: __len__ made a fresh limiter falsy, so "limiter or RateLimiter()" dropped it.
+    assert RateLimiter(clock=clock)
+
+
 def test_memory_is_bounded(clock: FakeClock) -> None:
     limiter = RateLimiter(clock=clock, max_buckets=100)
 
@@ -98,15 +103,16 @@ def test_memory_is_bounded(clock: FakeClock) -> None:
     assert len(limiter) <= 100
 
 
-def test_full_buckets_are_dropped_as_they_carry_no_state(clock: FakeClock) -> None:
-    limiter = RateLimiter(clock=clock, max_buckets=10)
-    for i in range(10):
-        limiter.hit(f"old-{i}", per_minute=60)
-    clock.advance(120)  # every old bucket is full again: indistinguishable from new
+def test_unbounded_limiter_never_evicts(clock: FakeClock) -> None:
+    # Key buckets are finite (configured keys x scopes) and must never be evicted: eviction
+    # would hand a throttled key a fresh burst (code review on #35).
+    limiter = RateLimiter(clock=clock, max_buckets=None)
+    limiter.hit("key", per_minute=1)
 
-    limiter.hit("new", per_minute=60)
+    for i in range(20_000):
+        limiter.hit(f"other-{i}", per_minute=1)
 
-    assert len(limiter) == 1
+    assert not limiter.hit("key", per_minute=1).allowed
 
 
 def test_eviction_prefers_least_recently_used(clock: FakeClock) -> None:

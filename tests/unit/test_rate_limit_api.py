@@ -1,15 +1,18 @@
 """Rate limiting on /api/v1 (NFR4): per key and scope, per IP for failed auth."""
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
 from tests.conftest import FULL_KEY, READ_KEY, UNREACHABLE_DATABASE_URL
+from weather_api.api.auth import ApiKeyMiddleware, RateLimits
 from weather_api.config import Settings
+from weather_api.db.engine import get_session
 from weather_api.main import create_app
-from weather_api.security.api_keys import API_KEY_HEADER
+from weather_api.security.api_keys import API_KEY_HEADER, Scope
+from weather_api.security.rate_limit import RateLimiter
 
 # Requests that pass auth and then fail validation: no database is needed.
 READ_URL = "/api/v1/sensors?limit=0"
@@ -107,3 +110,56 @@ def test_429_is_documented_in_openapi(client: TestClient) -> None:
     operation = client.get("/openapi.json").json()["paths"]["/api/v1/sensors"]["get"]
 
     assert "429" in operation["responses"]
+
+
+# --- code review on #35 -------------------------------------------------------------------------
+
+
+def test_forbidden_requests_spend_the_keys_budget(tight: TestClient) -> None:
+    # A read-only key POSTing gets 403s; they must still be limited.
+    statuses = [
+        tight.post(INGEST_URL, json={}, headers=_key(READ_KEY)).status_code for _ in range(4)
+    ]
+
+    assert statuses == [403, 403, 429, 429]  # ingest budget is 2/min in the fixture
+
+
+def test_injected_limiter_is_used() -> None:
+    clock_calls: list[int] = []
+
+    def clock() -> float:
+        clock_calls.append(1)
+        return 0.0
+
+    async def app(scope: object, receive: object, send: object) -> None:  # pragma: no cover
+        return None
+
+    limiter = RateLimiter(clock=clock)
+    middleware = ApiKeyMiddleware(
+        app,
+        keys=(),
+        limits=RateLimits(per_scope={Scope.READ: 1, Scope.INGEST: 1}, unauthenticated=1),
+        ip_limiter=limiter,
+    )
+
+    assert middleware.ip_limiter is limiter
+    assert middleware.key_limiter is not limiter  # separate tables: IP churn can't evict keys
+
+
+def test_readiness_probe_hits_the_database_at_most_once_per_second(settings: Settings) -> None:
+    executes: list[int] = []
+
+    class CountingSession:
+        async def execute(self, *_: object) -> None:
+            executes.append(1)
+
+    async def counting_session() -> AsyncIterator[CountingSession]:
+        yield CountingSession()
+
+    app = create_app(settings)
+    app.dependency_overrides[get_session] = counting_session
+    with TestClient(app) as c:
+        statuses = {c.get("/readyz").status_code for _ in range(50)}
+
+    assert statuses == {200}
+    assert len(executes) == 1

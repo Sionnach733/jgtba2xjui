@@ -4,8 +4,9 @@ Each bucket holds up to ``per_minute`` tokens (the burst) and refills continuous
 ``per_minute / 60`` tokens per second; a request spends one token. Refused requests spend
 nothing, so a client that backs off recovers at the full rate.
 
-Memory is bounded: a bucket that has refilled to capacity is indistinguishable from a new
-one, so it is dropped first; beyond that the least recently used bucket is evicted.
+Memory: a bounded limiter evicts its least recently used bucket in O(1) when full. Use an
+unbounded limiter (``max_buckets=None``) only for finite key spaces, such as configured API
+keys x scopes: evicting those would hand a throttled key a fresh burst.
 
 Single event loop, no awaits inside ``hit``: no locking needed. Per process only; with
 several instances each enforces its own limit (see the ADR).
@@ -43,7 +44,7 @@ class RateLimiter:
         self,
         *,
         clock: Callable[[], float] = time.monotonic,
-        max_buckets: int = DEFAULT_MAX_BUCKETS,
+        max_buckets: int | None = DEFAULT_MAX_BUCKETS,
     ) -> None:
         self._clock = clock
         self._max_buckets = max_buckets
@@ -52,11 +53,15 @@ class RateLimiter:
     def __len__(self) -> int:
         return len(self._buckets)
 
+    def __bool__(self) -> bool:
+        # Without this, __len__ makes an empty limiter falsy ("limiter or default" bugs).
+        return True
+
     def hit(self, key: str, *, per_minute: int) -> Decision:
         now = self._clock()
         bucket = self._buckets.get(key)
         if bucket is None:
-            self._make_room(now)
+            self._make_room()
             bucket = _Bucket(tokens=float(per_minute), updated_at=now, per_minute=per_minute)
             self._buckets[key] = bucket
         else:
@@ -71,15 +76,8 @@ class RateLimiter:
         wait = (1 - bucket.tokens) * 60 / per_minute
         return Decision(allowed=False, retry_after_s=max(1, math.ceil(wait)))
 
-    def _make_room(self, now: float) -> None:
-        if len(self._buckets) < self._max_buckets:
+    def _make_room(self) -> None:
+        if self._max_buckets is None:
             return
-        for key in [k for k, b in self._buckets.items() if self._is_full(b, now)]:
-            del self._buckets[key]
         while len(self._buckets) >= self._max_buckets:
-            self._buckets.popitem(last=False)  # least recently used
-
-    @staticmethod
-    def _is_full(bucket: _Bucket, now: float) -> bool:
-        elapsed = max(0.0, now - bucket.updated_at)
-        return bucket.tokens + elapsed * bucket.per_minute / 60 >= bucket.per_minute
+            self._buckets.popitem(last=False)  # least recently used, O(1)

@@ -51,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         responses=PROBLEM_RESPONSES,
     )
     app.state.settings = settings
+    app.state.readiness = health.ReadinessCache(ttl_s=settings.readiness_cache_s)
     api_keys = parse_api_keys(settings.api_keys.get_secret_value())
     setattr(app.state, API_KEYS_STATE_KEY, api_keys)
     # Starlette runs the last-added middleware first, so the order of execution is:
