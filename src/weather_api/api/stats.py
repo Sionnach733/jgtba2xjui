@@ -52,7 +52,7 @@ async def get_stats(
     )
     return StatsResponse(
         query=StatsQueryEcho(
-            sensor_ids=query.sensor_ids,
+            sensor_ids="all" if query.sensor_ids is None else query.sensor_ids,
             metrics=query.metrics,
             statistic=query.statistic,
             from_=query.from_,
