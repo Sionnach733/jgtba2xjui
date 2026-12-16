@@ -20,7 +20,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from weather_api.domain.metrics import MetricName
+from weather_api.domain.metrics import METRICS, MetricName
 from weather_api.domain.sensors import SENSOR_ID_MAX_LEN, SENSOR_NAME_MAX_LEN
 
 NAMING_CONVENTION = {
@@ -35,6 +35,10 @@ METRIC_MAX_LEN = 32
 
 # Built from the enum (trusted, constant values), never from user input.
 _METRIC_LIST = ", ".join(f"'{m.value}'" for m in MetricName)
+# Per-metric physical bounds (FR7), mirrored by migration 0002.
+_VALUE_IN_RANGE = " OR ".join(
+    f"(metric = '{m.value}' AND value BETWEEN {s.min} AND {s.max})" for m, s in METRICS.items()
+)
 
 
 class Base(DeclarativeBase):
@@ -65,6 +69,7 @@ class Reading(Base):
         CheckConstraint(
             "value > '-Infinity'::float8 AND value < 'Infinity'::float8", name="value_finite"
         ),
+        CheckConstraint(_VALUE_IN_RANGE, name="value_in_range"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)

@@ -13,8 +13,8 @@ VALID: dict[str, Any] = {"id": "roof-01", "name": "Roof", "latitude": 53.27, "lo
 
 def _parse(**overrides: Any) -> SensorCreate:
     payload = {**VALID, **overrides}
-    # Round-trip through JSON: the API validates JSON input, where strict mode applies.
-    return SensorCreate.model_validate_json(json.dumps(payload))
+    # FastAPI parses JSON first, then validates Python objects: test the same path.
+    return SensorCreate.model_validate(json.loads(json.dumps(payload)))
 
 
 def _error_types(**overrides: Any) -> set[str]:
@@ -35,7 +35,7 @@ def test_valid_sensor() -> None:
 
 
 def test_coordinates_are_optional() -> None:
-    sensor = SensorCreate.model_validate_json('{"id": "s1", "name": "Shed"}')
+    sensor = SensorCreate.model_validate({"id": "s1", "name": "Shed"})
 
     assert sensor.latitude is None
     assert sensor.longitude is None
@@ -108,7 +108,7 @@ def test_rejects_out_of_range_coordinates(field: str, value: float) -> None:
 def test_rejects_non_finite_coordinates(raw: str) -> None:
     # Python's json module accepts these non-standard tokens, so the API must reject them.
     with pytest.raises(ValidationError):
-        SensorCreate.model_validate_json(f'{{"id": "s1", "name": "n", "latitude": {raw}}}')
+        SensorCreate.model_validate(json.loads(f'{{"id": "s1", "name": "n", "latitude": {raw}}}'))
 
 
 @pytest.mark.parametrize("value", [True, "53.2", [1]])

@@ -33,7 +33,7 @@ port in `WEATHER_DATABASE_URL`) in `.env` before `make up`. Avoid 55433, used by
 | `GET` | `/readyz` | none | Readiness (DB reachable; 503 problem+json otherwise) |
 | `POST` | `/api/v1/sensors` | `ingest` | Register a sensor |
 | `GET` | `/api/v1/sensors`, `/api/v1/sensors/{id}` | `read` | List / get sensors |
-| `POST` | `/api/v1/sensors/{id}/readings` | `ingest` | Ingest readings *(next)* |
+| `POST` | `/api/v1/sensors/{id}/readings` | `ingest` | Submit metric values (idempotent per sensor, metric and instant) |
 | `GET` | `/api/v1/metrics/stats` | `read` | Query statistics *(iteration 2)* |
 
 ### Authentication
