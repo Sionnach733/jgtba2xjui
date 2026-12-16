@@ -153,3 +153,58 @@ def test_http_poster_sends_json_and_the_key_header_and_returns_error_codes() -> 
         server.server_close()
 
     assert received[0] == ("/api/v1/sensors", "wxk_test", {"id": "s1"})
+
+
+# --- code review on #38 -------------------------------------------------------------------------
+
+
+def _serve(status: int, location: str | None = None) -> tuple[HTTPServer, list[str | None]]:
+    keys_seen: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            keys_seen.append(self.headers.get(API_KEY_HEADER))
+            self.send_response(status)
+            if location:
+                self.send_header("Location", location)
+            self.end_headers()
+
+        do_GET = do_POST  # noqa: N815  # a followed redirect would arrive as GET
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, keys_seen
+
+
+def test_redirects_are_not_followed_so_the_key_stays_with_the_given_host() -> None:
+    elsewhere, elsewhere_keys = _serve(201)
+    redirecting, _ = _serve(302, f"http://127.0.0.1:{elsewhere.server_port}/steal")
+    try:
+        post = seed.http_poster(f"http://127.0.0.1:{redirecting.server_port}", "wxk_secret")
+
+        assert post("/api/v1/sensors", {"id": "s1"}) == 302
+        assert elsewhere_keys == []  # the key never reached the redirect target
+    finally:
+        for server in (elsewhere, redirecting):
+            server.shutdown()
+            server.server_close()
+
+
+def test_proxy_environment_variables_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")  # would refuse every connection
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    server, keys = _serve(201)
+    try:
+        post = seed.http_poster(f"http://127.0.0.1:{server.server_port}", "wxk_secret")
+
+        assert post("/api/v1/sensors", {"id": "s1"}) == 201
+        assert keys == ["wxk_secret"]
+    finally:
+        server.shutdown()
+        server.server_close()

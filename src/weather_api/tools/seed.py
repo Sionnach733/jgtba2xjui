@@ -112,6 +112,19 @@ def run(post: Post, *, end: datetime, days: int, rng_seed: int) -> dict[str, int
     return {"sensors": len(SENSORS), "readings": total}
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Return 3xx as a status instead of following it: urllib would re-send the API key
+    header to wherever the server points."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+# No proxies (an http_proxy setting would otherwise receive the key in plaintext, even for
+# 127.0.0.1) and no redirects (see above). The key only ever goes to the --url host.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 def http_poster(base_url: str, api_key: str) -> Post:
     def post(path: str, body: dict[str, Any]) -> int:
         request = urllib.request.Request(  # noqa: S310  # scheme checked in main(): http(s) only
@@ -121,7 +134,7 @@ def http_poster(base_url: str, api_key: str) -> Post:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response:  # noqa: S310  # as above
+            with _OPENER.open(request, timeout=HTTP_TIMEOUT_S) as response:
                 status: int = response.status
                 return status
         except urllib.error.HTTPError as exc:
