@@ -65,7 +65,6 @@ def test_every_statistic_is_accepted(statistic: Statistic) -> None:
 @pytest.mark.parametrize(
     ("overrides", "loc"),
     [
-        ({"sensor_ids": None}, ("sensor_ids",)),
         ({"metrics": None}, ("metrics",)),
         ({"sensor_ids": "s1,,s2"}, ("sensor_ids", 1)),
         ({"sensor_ids": "bad id"}, ("sensor_ids", 0)),
@@ -84,7 +83,7 @@ def test_list_limits() -> None:
     assert MAX_QUERY_SENSORS == 50
     assert MAX_QUERY_METRICS == 10
     ids = ",".join(f"s{i}" for i in range(MAX_QUERY_SENSORS))
-    assert len(_parse(sensor_ids=ids).sensor_ids) == MAX_QUERY_SENSORS
+    assert _parse(sensor_ids=ids).sensor_ids == [f"s{i}" for i in range(MAX_QUERY_SENSORS)]
 
 
 # --- date range ----------------------------------------------------------------------------------
@@ -191,3 +190,23 @@ def test_openapi_documents_query_parameters(client: TestClient) -> None:
         "to",
     }
     assert {"200", "401", "404", "422"} <= set(operation["responses"])
+
+
+# --- all sensors (#10) -------------------------------------------------------------------------
+
+
+def test_sensor_ids_are_optional() -> None:
+    assert _parse(sensor_ids=None).sensor_ids is None
+
+
+def test_empty_sensor_ids_is_rejected_rather_than_meaning_all() -> None:
+    # "?sensor_ids=" is almost certainly a client bug; only omission means "all sensors".
+    assert _errors(sensor_ids="")[0]["loc"][0] == "sensor_ids"
+
+
+def test_bound_descriptions_explain_plus_encoding(client: TestClient) -> None:
+    params = client.get("/openapi.json").json()["paths"][URL]["get"]["parameters"]
+    descriptions = {p["name"]: p.get("description", "") for p in params}
+
+    assert "%2B" in descriptions["from"]
+    assert "%2B" in descriptions["to"]

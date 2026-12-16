@@ -6,7 +6,7 @@ forbid unknown fields, so typos fail loudly instead of being silently ignored.
 
 import re
 from datetime import UTC, datetime
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     AfterValidator,
@@ -264,18 +264,23 @@ class StatsQuery(BaseModel):
     # Query strings are always text, so lax mode; every field still has a precise type.
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    sensor_ids: Annotated[
-        # Field first: its length limit applies to the raw list, before de-duplication.
-        list[SensorId],
-        Field(
-            min_length=1,
-            max_length=MAX_QUERY_SENSORS,
-            description=f"Comma-separated sensor ids (1-{MAX_QUERY_SENSORS}).",
-            examples=["roof-01,garden"],
+    sensor_ids: (
+        Annotated[
+            # Field first: its length limit applies to the raw list, before de-duplication.
+            list[SensorId],
+            Field(min_length=1, max_length=MAX_QUERY_SENSORS),
+            BeforeValidator(_split_csv),
+            AfterValidator(_dedupe),
+        ]
+        | None
+    ) = Field(
+        default=None,
+        description=(
+            f"Comma-separated sensor ids (1-{MAX_QUERY_SENSORS}). "
+            "Omit to include every registered sensor."
         ),
-        BeforeValidator(_split_csv),
-        AfterValidator(_dedupe),
-    ]
+        examples=["roof-01,garden"],
+    )
     metrics: Annotated[
         # Field first: its length limit applies to the raw list, before de-duplication.
         list[MetricName],
@@ -292,12 +297,18 @@ class StatsQuery(BaseModel):
     from_: QueryInstant | None = Field(
         default=None,
         alias="from",
-        description="Range start, inclusive. ISO 8601 with a timezone offset.",
+        description=(
+            "Range start, inclusive. ISO 8601 with a timezone offset, e.g. "
+            "2026-12-08T00:00:00Z. In a URL, encode '+' as %2B (a raw '+' means a space)."
+        ),
         examples=["2026-12-08T00:00:00Z"],
     )
     to: QueryInstant | None = Field(
         default=None,
-        description="Range end, exclusive. 1 to 31 days after `from`.",
+        description=(
+            "Range end, exclusive. 1 to 31 days after `from`; may be in the future. "
+            "In a URL, encode '+' as %2B."
+        ),
         examples=["2026-12-15T00:00:00Z"],
     )
 
@@ -334,7 +345,7 @@ class StatsQueryEcho(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
-    sensor_ids: list[str]
+    sensor_ids: list[str] | Literal["all"]
     metrics: list[MetricName]
     statistic: Statistic
     from_: datetime = Field(alias="from")
