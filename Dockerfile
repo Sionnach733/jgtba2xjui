@@ -49,10 +49,12 @@ HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
 #   --timeout-keep-alive 5         idle keep-alive connections are closed after 5 s
 #   --timeout-graceful-shutdown 10 in-flight requests get 10 s on SIGTERM, then exit
 #   --h11-max-incomplete-event-size 16384  caps request line + headers at 16 KiB
+#   --no-access-log                the app writes its own structured access log (NFR5)
 # uvicorn has no request-read timeout (slow-loris): in a deployment the load balancer or
 # reverse proxy in front enforces it.
 CMD ["uvicorn", "--factory", "weather_api.main:create_app", "--host", "0.0.0.0", "--port", "8000", \
      "--no-server-header", "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1", \
      "--http", "h11", "--h11-max-incomplete-event-size", "16384", \
      "--limit-concurrency", "1000", "--backlog", "256", \
-     "--timeout-keep-alive", "5", "--timeout-graceful-shutdown", "10"]
+     "--timeout-keep-alive", "5", "--timeout-graceful-shutdown", "10", \
+     "--no-access-log"]

@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from weather_api import __version__
 from weather_api.api import health, v1
+from weather_api.api.access_log import AccessLogMiddleware
 from weather_api.api.auth import API_KEYS_STATE_KEY, ApiKeyMiddleware, RateLimits
 from weather_api.api.body_limit import BodySizeLimitMiddleware
 from weather_api.api.connection import CloseOnUnreadBodyMiddleware
@@ -24,11 +25,15 @@ from weather_api.api.request_id import RequestIdMiddleware
 from weather_api.api.security_headers import SecurityHeadersMiddleware
 from weather_api.config import Settings, get_settings
 from weather_api.db.engine import build_engine, build_sessionmaker
+from weather_api.logs import configure_logging
 from weather_api.security.api_keys import Scope, parse_api_keys
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    if settings.environment != "test":
+        # Tests keep pytest's log capture; everything else logs JSON at the configured level.
+        configure_logging(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -55,7 +60,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_keys = parse_api_keys(settings.api_keys.get_secret_value())
     setattr(app.state, API_KEYS_STATE_KEY, api_keys)
     # Starlette runs the last-added middleware first, so the order of execution is:
-    #   CloseOnUnreadBody -> SecurityHeaders -> RequestId -> ApiKey -> BodySizeLimit -> routes
+    #   AccessLog -> CloseOnUnreadBody -> SecurityHeaders -> RequestId -> ApiKey
+    #     -> BodySizeLimit -> routes
     # Every response (rejections included) gets the headers and a request id; authentication
     # is decided before any body is read or size-checked; and any response sent before the
     # body was read closes the connection instead of draining the upload.
@@ -75,6 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(SecurityHeadersMiddleware, docs_url=app.docs_url)
     app.add_middleware(CloseOnUnreadBodyMiddleware)
+    app.add_middleware(AccessLogMiddleware)  # outermost: times and logs every response
     register_problem_handlers(app)
     install_problem_openapi(app)
     app.include_router(health.router)
