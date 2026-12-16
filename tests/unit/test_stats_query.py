@@ -119,12 +119,12 @@ def test_only_one_bound_is_rejected(missing: str) -> None:
     assert "both" in errors[0]["msg"]
 
 
-def test_no_range_is_rejected_until_latest_mode_exists() -> None:
-    # Issue #11 turns "neither given" into "latest data"; until then it is an error.
-    errors = _errors(**{"from": None, "to": None})
+def test_no_range_means_latest_mode() -> None:
+    # Issue #11 / ADR-0002: neither bound given -> the latest reading per sensor and metric.
+    q = _parse(**{"from": None, "to": None})
 
-    assert "from" in errors[0]["msg"]
-    assert "to" in errors[0]["msg"]
+    assert q.from_ is None
+    assert q.to is None
 
 
 def test_calendar_ranges_ending_in_the_future_are_allowed() -> None:
