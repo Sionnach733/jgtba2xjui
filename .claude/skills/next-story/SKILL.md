@@ -29,29 +29,48 @@ cd .claude/worktrees/<N>-<slug> && make install
 ## 4. Verify locally
 `make check` must pass. Don't push red. Don't weaken a check to go green.
 
-## 5. Commit, open the PR, free the branch
+## 5. Commit and open the PR
 - Conventional commit message (`feat: …`, `fix: …`, `chore: …`), small focused commits.
 - `git push -u origin feat/<N>-<slug>`
 - `gh pr create --title "<conventional title>" --body-file <filled copy of .github/pull_request_template.md>`. Fill in **Decisions to defend** honestly: what you chose, what you rejected, and why.
-- **Immediately remove the worktree** so the user can `git checkout feat/<N>-<slug>` and test locally (git allows a branch in only one worktree). Only once it is clean and fully pushed:
-  ```bash
-  git status --short                     # must be empty
-  git fetch origin && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/feat/<N>-<slug>)"
-  cd <repo root> && git worktree remove .claude/worktrees/<N>-<slug>
-  ```
+- Keep the worktree for now: step 6 needs it.
 
-## 6. Self-review and fixes
-- Run `/security-review`, then `/code-review` on the PR (by PR number; no worktree needed).
-- Wait for CI (`gh pr checks <PR> --watch`).
+## 6. Security review (mandatory, before freeing the branch)
+- Run `/security-review` **from inside the worktree**. It reviews the branch checked out in the current directory, so run it before step 7. After step 7 it would pick up whatever the user has checked out.
+- Check that its file list matches `gh pr diff <PR> --name-only`. If it doesn't, review `gh pr diff <PR>` and say so in the report.
+- Fix real findings in the worktree (test first), run `make check`, then push.
+- Record the outcome for the report: findings fixed, findings deferred (with the issue number), or none.
+
+## 7. Free the branch
+**Remove the worktree** so the user can `git checkout feat/<N>-<slug>` and test locally (git allows a branch in only one worktree). Only once it is clean and fully pushed:
+```bash
+git status --short                     # must be empty
+git fetch origin && test "$(git rev-parse HEAD)" = "$(git rev-parse origin/feat/<N>-<slug>)"
+cd <repo root> && git worktree remove .claude/worktrees/<N>-<slug>
+```
+
+## 8. Code review, CI and fixes
+- Run `/code-review <PR>` (by PR number; no worktree needed) and wait for CI (`gh pr checks <PR> --watch`). Check for CodeQL alerts on the PR as well.
 - To push fixes, use a **detached** worktree. It works even while the user has the branch checked out, and never touches their checkout:
   ```bash
   git fetch origin
   git worktree add --detach .claude/worktrees/<N>-<slug> origin/feat/<N>-<slug>
-  # ...fix, make check, commit...
-  git push origin HEAD:feat/<N>-<slug>
+  # ...test first, fix, make check, commit...
+  git push origin HEAD:refs/heads/feat/<N>-<slug>
   cd <repo root> && git worktree remove .claude/worktrees/<N>-<slug>
   ```
-  Tell the user to `git pull` on the branch if they have it checked out.
+  If a fix touches auth, input validation, SQL, error output or configuration, run `/security-review` again from the detached worktree **before** removing it.
+- Post the review outcome as a PR comment. Tell the user to `git pull` if they have the branch checked out.
 
-## 7. Stop
-Report the PR link, a 3–5 line summary, and the decisions the user should check. Confirm the worktree is removed. **Do not merge.** The user reviews and merges.
+## 9. Report and stop
+End every report with this checklist, filled in honestly:
+
+```
+- [x|✘] Security review: <none | N fixed | N deferred to #issue>
+- [x|✘] Code review: <none | N fixed | N deferred to #issue>
+- [x|✘] CI: all required checks green, no open CodeQL alerts
+- [x|✘] Worktree removed
+To test locally: gh pr checkout <PR> && make up
+```
+
+Say **"ready to merge"** only when every box is ticked. Otherwise say "review in progress" and what's outstanding. **Do not merge.** The user reviews and merges.
