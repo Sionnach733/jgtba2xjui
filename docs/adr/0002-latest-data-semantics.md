@@ -16,5 +16,5 @@ Option 1: with no `from`/`to`, return the most recent reading for each requested
 - A sensor that has been silent for days still returns its last known value, and the `recorded_at` tells the client how stale it is.
 
 ## Consequences
-- Implemented with `DISTINCT ON (sensor_id, metric) … ORDER BY recorded_at DESC`, backed by the `(sensor_id, metric, recorded_at)` index.
+- Implemented as one `LATERAL (SELECT … ORDER BY recorded_at DESC LIMIT 1)` per (sensor, metric) pair: a single backward probe of the `(sensor_id, metric, recorded_at)` index, so cost does not grow with history. `DISTINCT ON (sensor_id, metric) … ORDER BY recorded_at DESC` was the first idea, but it must read and sort every reading of every pair: on 1M readings it read 100,000 rows and spilled a sort to disk (153 ms), against 10 rows (0.17 ms) for `LATERAL` (#11).
 - If the reviewers meant option 2, the change is local to the query service: default `from = now - 1 day`.

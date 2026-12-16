@@ -35,7 +35,7 @@ port in `WEATHER_DATABASE_URL`) in `.env` before `make up`. Avoid 55433, used by
 | `GET` | `/api/v1/sensors`, `/api/v1/sensors/{id}` | `read` | List / get sensors |
 | `POST` | `/api/v1/sensors/{id}/readings` | `ingest` | Submit metric values (idempotent per sensor, metric and instant) |
 | `POST` | `/api/v1/sensors/{id}/readings:batch` | `ingest` | Submit 1–500 readings at once, all or nothing |
-| `GET` | `/api/v1/metrics/stats` | `read` | min/max/sum/avg per sensor and metric over `[from, to)` (1–31 days); omit `sensor_ids` for all sensors |
+| `GET` | `/api/v1/metrics/stats` | `read` | min/max/sum/avg per sensor and metric over `[from, to)` (1–31 days); omit `sensor_ids` for all sensors; omit `from`/`to` for the latest values |
 
 ### Authentication
 

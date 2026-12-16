@@ -30,7 +30,7 @@ from weather_api.domain.sensors import (
     SENSOR_NAME_MAX_LEN,
     SENSOR_NAME_PATTERN,
 )
-from weather_api.domain.stats import MAX_RANGE, MAX_SENSORS_PER_QUERY, MIN_RANGE, Statistic
+from weather_api.domain.stats import MAX_RANGE, MAX_SENSORS_PER_QUERY, MIN_RANGE, Mode, Statistic
 
 SensorId = Annotated[
     str,
@@ -313,12 +313,14 @@ class StatsQuery(BaseModel):
         examples=["2026-12-15T00:00:00Z"],
     )
 
+    @property
+    def mode(self) -> Mode:
+        return Mode.LATEST if self.from_ is None else Mode.RANGE
+
     @model_validator(mode="after")
     def _valid_range(self) -> Self:
         if self.from_ is None and self.to is None:
-            # Issue #11 will treat "neither" as "latest data".
-            msg = "'from' and 'to' are required"
-            raise ValueError(msg)
+            return self  # latest mode (ADR-0002)
         if self.from_ is None or self.to is None:
             msg = "give both 'from' and 'to', or neither"
             raise ValueError(msg)
@@ -336,9 +338,17 @@ class MetricStatOut(BaseModel):
     count: int = Field(description="Number of readings the statistic was computed over.")
 
 
+class LatestMetricStatOut(MetricStatOut):
+    """Latest mode: the statistic of a single reading is that reading's value (count 1)."""
+
+    recorded_at: datetime | None = Field(
+        description="When the latest reading was measured; null when there is none."
+    )
+
+
 class SensorStatsOut(BaseModel):
     sensor_id: str
-    metrics: dict[MetricName, MetricStatOut]
+    metrics: dict[MetricName, LatestMetricStatOut | MetricStatOut]
 
 
 class StatsQueryEcho(BaseModel):
@@ -346,11 +356,12 @@ class StatsQueryEcho(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
+    mode: Mode
     sensor_ids: list[str] | Literal["all"]
     metrics: list[MetricName]
     statistic: Statistic
-    from_: datetime = Field(alias="from")
-    to: datetime
+    from_: datetime | None = Field(alias="from")
+    to: datetime | None
 
 
 class StatsResponse(BaseModel):

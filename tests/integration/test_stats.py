@@ -101,6 +101,7 @@ async def test_response_shape_and_query_echo(api_client: AsyncClient) -> None:
     body = (await api_client.get(URL, params=_params(sensor_ids="s2,s1,s2"))).json()
 
     assert body["query"] == {
+        "mode": "range",
         "sensor_ids": ["s2", "s1"],
         "metrics": ["temperature", "humidity"],
         "statistic": "avg",

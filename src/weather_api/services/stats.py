@@ -30,17 +30,31 @@ class StatsService:
         start: datetime,
         end: datetime,
     ) -> list[SensorStats]:
-        """Stats for the given sensors (request order) or, if None, every sensor (id order)."""
-        if sensor_ids is None:
-            sensor_ids = await self._all_sensor_ids()
-            if not sensor_ids:
-                return []
-        else:
-            await self._require_known(sensor_ids)
+        """Stats over [start, end) for the given sensors, or every sensor if None."""
+        ids = await self._resolve(sensor_ids)
+        if not ids:
+            return []
         found = await self._stats.aggregate(
-            sensor_ids=sensor_ids, metrics=metrics, statistic=statistic, start=start, end=end
+            sensor_ids=ids, metrics=metrics, statistic=statistic, start=start, end=end
         )
-        return fill_missing(sensor_ids, metrics, found)
+        return fill_missing(ids, metrics, found)
+
+    async def latest(
+        self, *, sensor_ids: Sequence[str] | None, metrics: Sequence[MetricName]
+    ) -> list[SensorStats]:
+        """The most recent reading per sensor and metric (ADR-0002)."""
+        ids = await self._resolve(sensor_ids)
+        if not ids:
+            return []
+        found = await self._stats.latest(sensor_ids=ids, metrics=metrics)
+        return fill_missing(ids, metrics, found)
+
+    async def _resolve(self, sensor_ids: Sequence[str] | None) -> Sequence[str]:
+        """Explicit ids (request order, must exist) or every sensor (id order, capped)."""
+        if sensor_ids is None:
+            return await self._all_sensor_ids()
+        await self._require_known(sensor_ids)
+        return sensor_ids
 
     async def _all_sensor_ids(self) -> list[str]:
         # Fetch one more than the cap: finding it means "too many" without a COUNT(*).

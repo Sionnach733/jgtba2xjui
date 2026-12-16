@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from weather_api.domain.metrics import MetricName
@@ -23,10 +23,16 @@ class Statistic(StrEnum):
     AVG = "avg"
 
 
+class Mode(StrEnum):
+    RANGE = "range"  # statistic over [from, to)
+    LATEST = "latest"  # most recent reading per sensor and metric (ADR-0002)
+
+
 @dataclass(frozen=True, slots=True)
 class MetricStat:
     value: float | None  # None when there is no data
     count: int
+    recorded_at: datetime | None = None  # latest mode: when that reading was measured
 
 
 @dataclass(frozen=True, slots=True)
