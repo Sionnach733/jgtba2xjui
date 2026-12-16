@@ -16,6 +16,14 @@ TEST_DATABASE_URL_ENV = "WEATHER_TEST_DATABASE_URL"
 # URL that can never reach a real database.
 UNREACHABLE_DATABASE_URL = "postgresql+asyncpg://nobody@127.0.0.1:1/nothing"
 
+# Hermetic settings. A developer's .env and exported WEATHER_* variables hold real keys and
+# the dev database URL, and must never change what the suite sees (it drops tables). Done at
+# import, before any fixture or test builds Settings; WEATHER_TEST_DATABASE_URL is the one
+# variable the suite is meant to read.
+Settings.model_config["env_file"] = None
+for _name in [n for n in os.environ if n.startswith("WEATHER_") and n != TEST_DATABASE_URL_ENV]:
+    del os.environ[_name]
+
 
 # Generated per test run, so no key-like literals live in the repository.
 READ_KEY = generate_api_key()
