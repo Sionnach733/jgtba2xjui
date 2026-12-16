@@ -41,3 +41,11 @@ def test_valid_recorded_at_passes_request_validation(client: TestClient) -> None
     )
 
     assert [e["loc"] for e in response.json()["errors"]] == [["body", "metrics", "mood"]]
+
+
+def test_overflowing_recorded_at_is_422_not_500(client: TestClient) -> None:
+    response = client.post(
+        URL, json={"recorded_at": "9999-12-31T23:59:59-01:00", "metrics": {"humidity": 50}}
+    )
+
+    assert response.status_code == 422

@@ -145,3 +145,43 @@ def test_recorded_at_more_than_five_minutes_ahead_is_rejected() -> None:
 
     assert errors[0]["loc"] == ("recorded_at",)
     assert "future" in errors[0]["msg"]
+
+
+# --- code review on #28: recorded_at edge cases ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "1765879200",  # epoch seconds as a string
+        "1765879200000",  # epoch milliseconds as a string
+        "20261216T120000Z",  # ISO 8601 basic format
+        "2026-12-16",  # date only
+        "2026-12-16 12:00:00+00:00",  # space separator
+    ],
+)
+def test_recorded_at_requires_iso8601_extended_datetime(raw: str) -> None:
+    errors = _errors({"recorded_at": raw, "metrics": {"humidity": 50}})
+
+    assert errors[0]["loc"] == ("recorded_at",)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["9999-12-31T23:59:59-01:00", "0001-01-01T00:00:00+01:00", "1999-12-31T23:59:59Z"],
+)
+def test_out_of_range_recorded_at_is_a_validation_error(raw: str) -> None:
+    errors = _errors({"recorded_at": raw, "metrics": {"humidity": 50}})
+
+    assert errors[0]["loc"] == ("recorded_at",)
+
+
+def test_earliest_plausible_recorded_at_is_accepted() -> None:
+    parsed = _parse({"recorded_at": "2000-01-01T00:00:00Z", "metrics": {"humidity": 50}})
+
+    assert parsed.recorded_at == datetime(2000, 1, 1, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("raw", ["2026-12-01T12:00:00.123456Z", "2026-12-01T12:00Z"])
+def test_common_iso8601_variants_are_accepted(raw: str) -> None:
+    assert _parse({"recorded_at": raw, "metrics": {"humidity": 50}}).recorded_at

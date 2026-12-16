@@ -4,6 +4,7 @@ Request models are strict (no type coercion: ``true`` or ``"53.2"`` is not a lat
 forbid unknown fields, so typos fail loudly instead of being silently ignored.
 """
 
+import re
 from datetime import UTC, datetime
 from typing import Annotated, Any, Self
 
@@ -19,7 +20,7 @@ from pydantic import (
 )
 
 from weather_api.domain.metrics import METRICS, MetricName
-from weather_api.domain.readings import MAX_CLOCK_SKEW
+from weather_api.domain.readings import MAX_CLOCK_SKEW, MIN_RECORDED_AT
 from weather_api.domain.sensors import (
     LATITUDE_MAX,
     LATITUDE_MIN,
@@ -124,16 +125,23 @@ class MetricValues(BaseModel):
         }
 
 
+# ISO 8601 extended date-time: YYYY-MM-DDThh:mm, then optional seconds/fraction, then offset.
+_ISO8601_DATETIME_PREFIX = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+
+
 def _iso8601_string_only(value: object) -> object:
-    """Accept ISO 8601 text (or None), never numbers.
+    """Accept ISO 8601 extended date-time text (or None); nothing else.
 
     The field is validated in lax mode because FastAPI validates parsed JSON (Python
-    objects), and strict mode would then refuse every string. Lax mode alone would accept
-    Unix epoch numbers, which are ambiguous (seconds or milliseconds?); this check refuses them.
+    objects), and strict mode would then refuse every string. Lax mode alone also accepts
+    Unix epochs, as numbers *or numeric strings*, guessing seconds vs milliseconds; this
+    check refuses anything not shaped like an ISO 8601 date-time.
     """
-    if value is None or isinstance(value, str | datetime):
+    if value is None or isinstance(value, datetime):
         return value
-    msg = "recorded_at must be an ISO 8601 string with a timezone offset"
+    if isinstance(value, str) and _ISO8601_DATETIME_PREFIX.match(value):
+        return value
+    msg = "recorded_at must be an ISO 8601 date-time with a timezone offset"
     raise ValueError(msg)
 
 
@@ -156,7 +164,14 @@ class ReadingCreate(BaseModel):
     def _utc_and_not_in_future(cls, value: datetime | None) -> datetime | None:
         if value is None:
             return None
-        value = value.astimezone(UTC)
+        try:
+            value = value.astimezone(UTC)
+        except OverflowError:  # e.g. year 9999 with a negative offset; not a ValueError
+            msg = "recorded_at is out of range"
+            raise ValueError(msg) from None
+        if value < MIN_RECORDED_AT:
+            msg = f"recorded_at must not be before {MIN_RECORDED_AT.date().isoformat()}"
+            raise ValueError(msg)
         if value > datetime.now(UTC) + MAX_CLOCK_SKEW:
             msg = "recorded_at is more than 5 minutes in the future"
             raise ValueError(msg)
