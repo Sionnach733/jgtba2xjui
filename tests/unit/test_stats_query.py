@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from weather_api.api.schemas import MAX_QUERY_METRICS, MAX_QUERY_SENSORS, StatsQuery
 from weather_api.domain.metrics import MetricName
 from weather_api.domain.stats import Statistic
+from weather_api.services.stats import MAX_ALL_SENSORS
 
 TO = datetime(2026, 12, 8, tzinfo=UTC)
 WEEK_AGO = TO - timedelta(days=7)
@@ -210,3 +211,8 @@ def test_bound_descriptions_explain_plus_encoding(client: TestClient) -> None:
 
     assert "%2B" in descriptions["from"]
     assert "%2B" in descriptions["to"]
+
+
+def test_all_sensors_cap_equals_explicit_list_cap() -> None:
+    # One cost bound for the endpoint, however the sensors are chosen (review on #33).
+    assert MAX_ALL_SENSORS == MAX_QUERY_SENSORS == 50

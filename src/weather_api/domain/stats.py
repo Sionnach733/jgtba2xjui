@@ -11,6 +11,10 @@ from weather_api.domain.metrics import MetricName
 MIN_RANGE = timedelta(days=1)
 MAX_RANGE = timedelta(days=31)
 
+# Most sensors one query may cover, whether listed explicitly or by omitting sensor_ids.
+# Together with MAX_RANGE and the metric count this bounds the cost of any stats query.
+MAX_SENSORS_PER_QUERY = 50
+
 
 class Statistic(StrEnum):
     MIN = "min"

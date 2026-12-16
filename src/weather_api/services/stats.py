@@ -6,14 +6,14 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from weather_api.domain.metrics import MetricName
-from weather_api.domain.stats import SensorStats, Statistic, fill_missing
+from weather_api.domain.stats import MAX_SENSORS_PER_QUERY, SensorStats, Statistic, fill_missing
 from weather_api.errors import DomainValidationError, FieldError, NotFoundError
 from weather_api.repositories.sensors import SensorRepository
 from weather_api.repositories.stats import StatsRepository
 
-# Omitting sensor_ids covers every sensor, up to this many (#10). Beyond it the response and
-# the IN list would grow without bound, so the client is asked to filter instead.
-MAX_ALL_SENSORS = 1000
+# Omitting sensor_ids covers every sensor, up to the same bound as an explicit list, so one
+# limit governs the cost of every stats query (#10; lowered from 1000 after review on #33).
+MAX_ALL_SENSORS = MAX_SENSORS_PER_QUERY
 
 
 class StatsService:

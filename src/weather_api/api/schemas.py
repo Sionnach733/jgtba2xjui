@@ -30,7 +30,7 @@ from weather_api.domain.sensors import (
     SENSOR_NAME_MAX_LEN,
     SENSOR_NAME_PATTERN,
 )
-from weather_api.domain.stats import MAX_RANGE, MIN_RANGE, Statistic
+from weather_api.domain.stats import MAX_RANGE, MAX_SENSORS_PER_QUERY, MIN_RANGE, Statistic
 
 SensorId = Annotated[
     str,
@@ -225,7 +225,7 @@ class ReadingsOut(BaseModel):
 
 # --- statistics query (FR4, FR5, FR6) ---------------------------------------------------------
 
-MAX_QUERY_SENSORS = 50
+MAX_QUERY_SENSORS = MAX_SENSORS_PER_QUERY
 MAX_QUERY_METRICS = 10
 
 
@@ -277,7 +277,8 @@ class StatsQuery(BaseModel):
         default=None,
         description=(
             f"Comma-separated sensor ids (1-{MAX_QUERY_SENSORS}). "
-            "Omit to include every registered sensor."
+            f"Omit to include every registered sensor (at most {MAX_QUERY_SENSORS}; "
+            "with more, pass sensor_ids)."
         ),
         examples=["roof-01,garden"],
     )
