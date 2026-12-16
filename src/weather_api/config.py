@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     db_connect_timeout_s: Annotated[float, Field(gt=0, le=30)] = 5.0
     db_pool_size: Annotated[int, Field(ge=1, le=50)] = 5
     readiness_timeout_s: Annotated[float, Field(gt=0, le=10)] = 2.0
+    # NFR1. The largest legitimate request (a full batch, pretty-printed) is well under this.
+    max_request_body_bytes: Annotated[int, Field(ge=1024, le=10 * 1024 * 1024)] = 256 * 1024
 
     # Comma-separated key_id:sha256hex:scopes entries (see weather_api.security.api_keys).
     # Empty by default: with no keys configured every /api/v1 request is refused (fail closed).

@@ -39,4 +39,16 @@ USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 \
     CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
-CMD ["uvicorn", "--factory", "weather_api.main:create_app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1"]
+# Server-level limits (NFR4):
+#   --limit-concurrency 100        excess connections get 503 instead of exhausting the process
+#   --backlog 256                  bounded queue of not-yet-accepted connections
+#   --timeout-keep-alive 5         idle keep-alive connections are closed after 5 s
+#   --timeout-graceful-shutdown 10 in-flight requests get 10 s on SIGTERM, then exit
+#   --h11-max-incomplete-event-size 16384  caps request line + headers at 16 KiB
+# uvicorn has no request-read timeout (slow-loris): in a deployment the load balancer or
+# reverse proxy in front enforces it.
+CMD ["uvicorn", "--factory", "weather_api.main:create_app", "--host", "0.0.0.0", "--port", "8000", \
+     "--no-server-header", "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1", \
+     "--http", "h11", "--h11-max-incomplete-event-size", "16384", \
+     "--limit-concurrency", "100", "--backlog", "256", \
+     "--timeout-keep-alive", "5", "--timeout-graceful-shutdown", "10"]

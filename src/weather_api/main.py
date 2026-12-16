@@ -13,12 +13,14 @@ from fastapi import FastAPI
 from weather_api import __version__
 from weather_api.api import health, v1
 from weather_api.api.auth import API_KEYS_STATE_KEY, ApiKeyMiddleware
+from weather_api.api.body_limit import BodySizeLimitMiddleware
 from weather_api.api.problems import (
     PROBLEM_RESPONSES,
     install_problem_openapi,
     register_problem_handlers,
 )
 from weather_api.api.request_id import RequestIdMiddleware
+from weather_api.api.security_headers import SecurityHeadersMiddleware
 from weather_api.config import Settings, get_settings
 from weather_api.db.engine import build_engine, build_sessionmaker
 from weather_api.security.api_keys import parse_api_keys
@@ -50,10 +52,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     api_keys = parse_api_keys(settings.api_keys.get_secret_value())
     setattr(app.state, API_KEYS_STATE_KEY, api_keys)
-    # Starlette runs the last-added middleware first: RequestId wraps ApiKey, so even
-    # rejected requests carry a request id.
+    # Starlette runs the last-added middleware first, so the order of execution is:
+    #   SecurityHeaders -> RequestId -> ApiKey -> BodySizeLimit -> routes
+    # Every response (rejections included) gets the headers and a request id, and
+    # authentication is decided before any body is read or size-checked.
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes)
     app.add_middleware(ApiKeyMiddleware, keys=api_keys)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware, docs_url=app.docs_url)
     register_problem_handlers(app)
     install_problem_openapi(app)
     app.include_router(health.router)

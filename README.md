@@ -59,6 +59,9 @@ curl -H "X-API-Key: $KEY" \
 
 Full spec: [docs/requirements.md](docs/requirements.md).
 
+### Limits and headers
+Request bodies are capped at 256 KiB (`WEATHER_MAX_REQUEST_BODY_BYTES`) and refused with 413 before parsing. Every response carries strict security headers (`nosniff`, `no-store`, `no-referrer`, a deny-all CSP). There is no CORS by design (see [docs/security.md](docs/security.md)).
+
 ### Errors
 
 Every error, including validation, unknown routes and unexpected failures, is an
