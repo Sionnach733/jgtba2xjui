@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from alembic.autogenerate import compare_metadata
@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from weather_api.config import Settings
 from weather_api.db.migrate import downgrade_to_base, upgrade_to_head
 from weather_api.db.models import Base, Reading, Sensor
+from weather_api.domain.metrics import METRICS, MetricName
 
 pytestmark = [pytest.mark.integration]
 
@@ -112,3 +113,32 @@ async def test_sensor_coordinates_bounded_by_database(
 
     with pytest.raises(IntegrityError, match=constraint):
         await db_session.flush()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("metric", list(MetricName))
+async def test_database_range_check_matches_metric_registry(
+    db_session: AsyncSession, metric: MetricName
+) -> None:
+    """The migration's CHECK is a frozen copy of the registry bounds; keep them in step.
+
+    Alembic's drift check doesn't compare CHECK constraints, so this test does.
+    """
+    await _add_sensor(db_session)
+    spec = METRICS[metric]
+    for offset, value in enumerate((spec.min, spec.max)):
+        recorded_at = T0 + timedelta(seconds=offset)
+        await db_session.execute(
+            insert(Reading),
+            [{"sensor_id": "s1", "metric": metric, "value": value, "recorded_at": recorded_at}],
+        )
+
+    for value in (spec.min - 0.001, spec.max + 0.001):
+        # Each rejected insert gets its own SAVEPOINT, rolled back on the error, so the
+        # outer test transaction stays usable for the next case.
+        with pytest.raises(IntegrityError, match="ck_readings_value_in_range"):
+            async with db_session.begin_nested():
+                await db_session.execute(
+                    insert(Reading),
+                    [{"sensor_id": "s1", "metric": metric, "value": value, "recorded_at": T0}],
+                )

@@ -4,11 +4,23 @@ Request models are strict (no type coercion: ``true`` or ``"53.2"`` is not a lat
 forbid unknown fields, so typos fail loudly instead of being silently ignored.
 """
 
-from datetime import datetime
-from typing import Annotated
+import re
+from datetime import UTC, datetime
+from typing import Annotated, Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
+from weather_api.domain.metrics import METRICS, MetricName
+from weather_api.domain.readings import MAX_CLOCK_SKEW, MIN_RECORDED_AT
 from weather_api.domain.sensors import (
     LATITUDE_MAX,
     LATITUDE_MIN,
@@ -61,3 +73,112 @@ class SensorPage(BaseModel):
     items: list[SensorOut]
     limit: int
     offset: int
+
+
+# --- readings ---------------------------------------------------------------------------------
+
+
+def _metric_field(metric: MetricName) -> Any:
+    spec = METRICS[metric]
+    return Field(
+        default=None,
+        ge=spec.min,
+        le=spec.max,
+        allow_inf_nan=False,
+        description=f"{spec.description} in {spec.unit}, {spec.min} to {spec.max}.",
+    )
+
+
+class MetricValues(BaseModel):
+    """One optional field per registered metric, bounds taken from the registry.
+
+    A typed object rather than a free-form map: unknown metrics are rejected
+    (``extra="forbid"``), errors point at the exact metric, and the bounds and units are
+    published in the OpenAPI schema. A unit test keeps the fields equal to the registry.
+    """
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    temperature: float | None = _metric_field(MetricName.TEMPERATURE)
+    humidity: float | None = _metric_field(MetricName.HUMIDITY)
+    wind_speed: float | None = _metric_field(MetricName.WIND_SPEED)
+    pressure: float | None = _metric_field(MetricName.PRESSURE)
+    precipitation: float | None = _metric_field(MetricName.PRECIPITATION)
+
+    @model_validator(mode="after")
+    def _at_least_one_value_and_no_nulls(self) -> Self:
+        if not self.model_fields_set:
+            msg = "at least one metric is required"
+            raise ValueError(msg)
+        nulls = sorted(n for n in self.model_fields_set if getattr(self, n) is None)
+        if nulls:
+            msg = f"metric values must be numbers, not null: {', '.join(nulls)}"
+            raise ValueError(msg)
+        return self
+
+    def as_dict(self) -> dict[MetricName, float]:
+        """The submitted values, in registry order."""
+        return {
+            m: value
+            for m in MetricName
+            if m.value in self.model_fields_set and (value := getattr(self, m.value)) is not None
+        }
+
+
+# ISO 8601 extended date-time: YYYY-MM-DDThh:mm, then optional seconds/fraction, then offset.
+_ISO8601_DATETIME_PREFIX = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+
+
+def _iso8601_string_only(value: object) -> object:
+    """Accept ISO 8601 extended date-time text (or None); nothing else.
+
+    The field is validated in lax mode because FastAPI validates parsed JSON (Python
+    objects), and strict mode would then refuse every string. Lax mode alone also accepts
+    Unix epochs, as numbers *or numeric strings*, guessing seconds vs milliseconds; this
+    check refuses anything not shaped like an ISO 8601 date-time.
+    """
+    if value is None or isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and _ISO8601_DATETIME_PREFIX.match(value):
+        return value
+    msg = "recorded_at must be an ISO 8601 date-time with a timezone offset"
+    raise ValueError(msg)
+
+
+class ReadingCreate(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    recorded_at: Annotated[AwareDatetime | None, BeforeValidator(_iso8601_string_only)] = Field(
+        default=None,
+        strict=False,
+        description=(
+            "When the values were measured: ISO 8601 with a timezone offset. "
+            "Defaults to the server's receive time. At most 5 minutes in the future."
+        ),
+        examples=["2026-12-16T09:00:00Z"],
+    )
+    metrics: MetricValues
+
+    @field_validator("recorded_at")
+    @classmethod
+    def _utc_and_not_in_future(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        try:
+            value = value.astimezone(UTC)
+        except OverflowError:  # e.g. year 9999 with a negative offset; not a ValueError
+            msg = "recorded_at is out of range"
+            raise ValueError(msg) from None
+        if value < MIN_RECORDED_AT:
+            msg = f"recorded_at must not be before {MIN_RECORDED_AT.date().isoformat()}"
+            raise ValueError(msg)
+        if value > datetime.now(UTC) + MAX_CLOCK_SKEW:
+            msg = "recorded_at is more than 5 minutes in the future"
+            raise ValueError(msg)
+        return value
+
+
+class ReadingsOut(BaseModel):
+    sensor_id: str
+    recorded_at: datetime
+    metrics: dict[MetricName, float]

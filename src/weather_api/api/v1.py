@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
-from weather_api.api import sensors
+from weather_api.api import readings, sensors
 from weather_api.api.auth import authorize
 from weather_api.api.paths import API_V1_PREFIX
 from weather_api.api.problems import problem_doc
@@ -16,3 +16,4 @@ router = APIRouter(
     },
 )
 router.include_router(sensors.router)
+router.include_router(readings.router)
