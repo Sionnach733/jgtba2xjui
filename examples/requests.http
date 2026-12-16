@@ -1,0 +1,78 @@
+### Weather Sensor Metrics API: example requests
+# Works with the VS Code "REST Client" extension and JetBrains HTTP Client.
+# 1. make up            2. make api-key ID=demo SCOPES=ingest,read   (put the entry in .env, make up again)
+# 3. WEATHER_SEED_API_KEY=<the key> make seed       4. paste the key below
+@base = http://127.0.0.1:8000
+@key = wxk_paste-your-key-here
+
+### Liveness (no key needed)
+GET {{base}}/healthz
+
+### Readiness: 503 problem+json if the database is down
+GET {{base}}/readyz
+
+### Register a sensor -> 201 + Location
+POST {{base}}/api/v1/sensors
+X-API-Key: {{key}}
+Content-Type: application/json
+
+{"id": "kerry-01", "name": "Kerry Head", "latitude": 52.42, "longitude": -9.86}
+
+### Same id again -> 409 problem+json
+POST {{base}}/api/v1/sensors
+X-API-Key: {{key}}
+Content-Type: application/json
+
+{"id": "kerry-01", "name": "Duplicate"}
+
+### List sensors (paginated, ordered by id)
+GET {{base}}/api/v1/sensors?limit=10&offset=0
+X-API-Key: {{key}}
+
+### Get one sensor; unknown id -> 404
+GET {{base}}/api/v1/sensors/dublin-01
+X-API-Key: {{key}}
+
+### Submit readings (recorded_at defaults to now; re-sending the same instant overwrites)
+POST {{base}}/api/v1/sensors/kerry-01/readings
+X-API-Key: {{key}}
+Content-Type: application/json
+
+{"recorded_at": "2026-12-16T09:00:00Z", "metrics": {"temperature": 7.4, "humidity": 88, "wind_speed": 11.2}}
+
+### Batch of readings, all or nothing (1-500 items)
+POST {{base}}/api/v1/sensors/kerry-01/readings:batch
+X-API-Key: {{key}}
+Content-Type: application/json
+
+{"readings": [
+  {"recorded_at": "2026-12-16T10:00:00Z", "metrics": {"temperature": 7.9, "pressure": 1008.5}},
+  {"recorded_at": "2026-12-16T11:00:00Z", "metrics": {"temperature": 8.6, "precipitation": 0.4}}
+]}
+
+### Out-of-range value and unknown metric -> 422 naming each field
+POST {{base}}/api/v1/sensors/kerry-01/readings
+X-API-Key: {{key}}
+Content-Type: application/json
+
+{"metrics": {"temperature": 99, "mood": 3}}
+
+### The brief's example: average temperature and humidity for sensor 1 in the last week
+# (the seeded sensors are dublin-01, galway-01, cork-01; adjust the dates to your seed run)
+GET {{base}}/api/v1/metrics/stats?sensor_ids=dublin-01&metrics=temperature,humidity&statistic=avg&from=2026-12-09T00:00:00Z&to=2026-12-16T00:00:00Z
+X-API-Key: {{key}}
+
+### Max wind speed for every sensor (omit sensor_ids), over 31 days
+GET {{base}}/api/v1/metrics/stats?metrics=wind_speed&statistic=max&from=2026-11-16T00:00:00Z&to=2026-12-17T00:00:00Z
+X-API-Key: {{key}}
+
+### Latest values (omit from/to)
+GET {{base}}/api/v1/metrics/stats?sensor_ids=dublin-01,galway-01&metrics=temperature,pressure
+X-API-Key: {{key}}
+
+### Range longer than 31 days -> 422
+GET {{base}}/api/v1/metrics/stats?metrics=temperature&from=2026-01-01T00:00:00Z&to=2026-03-01T00:00:00Z
+X-API-Key: {{key}}
+
+### No key -> 401 problem+json
+GET {{base}}/api/v1/sensors
