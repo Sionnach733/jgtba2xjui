@@ -65,6 +65,9 @@ Request bodies are capped at 256 KiB (`WEATHER_MAX_REQUEST_BODY_BYTES`) and refu
 ### Rate limits
 Per API key and scope: 600 reads and 300 ingest requests per minute (bursts up to that size). Failed authentication is limited to 60 per minute per client IP. Over the limit: 429 problem+json with `Retry-After`. Configurable via `WEATHER_RATE_LIMIT_*`; limits are per instance ([ADR-0005](docs/adr/0005-rate-limiting.md)).
 
+### Logs
+JSON on stdout, one object per line, at `WEATHER_LOG_LEVEL`. Each request produces one access line with `request_id`, `key_id`, `method`, `path`, `status` and `duration_ms`. Query strings, bodies, headers, client IPs and API keys are never logged. Health probes log at DEBUG.
+
 ### Errors
 
 Every error, including validation, unknown routes and unexpected failures, is an
