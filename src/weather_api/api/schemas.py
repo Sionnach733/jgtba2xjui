@@ -30,6 +30,7 @@ from weather_api.domain.sensors import (
     SENSOR_NAME_MAX_LEN,
     SENSOR_NAME_PATTERN,
 )
+from weather_api.domain.stats import MAX_RANGE, MIN_RANGE, Statistic
 
 SensorId = Annotated[
     str,
@@ -220,3 +221,127 @@ class ReadingsOut(BaseModel):
     sensor_id: str
     recorded_at: datetime
     metrics: dict[MetricName, float]
+
+
+# --- statistics query (FR4, FR5, FR6) ---------------------------------------------------------
+
+MAX_QUERY_SENSORS = 50
+MAX_QUERY_METRICS = 10
+
+
+def _split_csv(value: object) -> object:
+    """Accept "a,b", repeated parameters (["a", "b"]) or both; trims spaces around items."""
+    items = [value] if isinstance(value, str) else value
+    if not isinstance(items, list):
+        return value
+    return [part.strip() for item in items for part in str(item).split(",")]
+
+
+def _dedupe[T](values: list[T]) -> list[T]:
+    return list(dict.fromkeys(values))
+
+
+def _to_utc(value: datetime) -> datetime:
+    try:
+        return value.astimezone(UTC)
+    except OverflowError:  # e.g. year 9999 with a negative offset; not a ValueError
+        msg = "timestamp is out of range"
+        raise ValueError(msg) from None
+
+
+# A range bound: ISO 8601 with an offset, normalised to UTC. Unlike RecordedAt there is no
+# plausibility floor: querying old ranges is harmless (it just finds nothing).
+QueryInstant = Annotated[
+    AwareDatetime,
+    BeforeValidator(_iso8601_string_only),
+    AfterValidator(_to_utc),
+]
+
+
+class StatsQuery(BaseModel):
+    """Query parameters for GET /api/v1/metrics/stats."""
+
+    # Query strings are always text, so lax mode; every field still has a precise type.
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    sensor_ids: Annotated[
+        # Field first: its length limit applies to the raw list, before de-duplication.
+        list[SensorId],
+        Field(
+            min_length=1,
+            max_length=MAX_QUERY_SENSORS,
+            description=f"Comma-separated sensor ids (1-{MAX_QUERY_SENSORS}).",
+            examples=["roof-01,garden"],
+        ),
+        BeforeValidator(_split_csv),
+        AfterValidator(_dedupe),
+    ]
+    metrics: Annotated[
+        # Field first: its length limit applies to the raw list, before de-duplication.
+        list[MetricName],
+        Field(
+            min_length=1,
+            max_length=MAX_QUERY_METRICS,
+            description="Comma-separated metric names.",
+            examples=["temperature,humidity"],
+        ),
+        BeforeValidator(_split_csv),
+        AfterValidator(_dedupe),
+    ]
+    statistic: Statistic = Field(default=Statistic.AVG, description="Defaults to avg.")
+    from_: QueryInstant | None = Field(
+        default=None,
+        alias="from",
+        description="Range start, inclusive. ISO 8601 with a timezone offset.",
+        examples=["2026-12-08T00:00:00Z"],
+    )
+    to: QueryInstant | None = Field(
+        default=None,
+        description="Range end, exclusive. 1 to 31 days after `from`.",
+        examples=["2026-12-15T00:00:00Z"],
+    )
+
+    @model_validator(mode="after")
+    def _valid_range(self) -> Self:
+        if self.from_ is None and self.to is None:
+            # Issue #11 will treat "neither" as "latest data".
+            msg = "'from' and 'to' are required"
+            raise ValueError(msg)
+        if self.from_ is None or self.to is None:
+            msg = "give both 'from' and 'to', or neither"
+            raise ValueError(msg)
+        if not MIN_RANGE <= self.to - self.from_ <= MAX_RANGE:
+            msg = "the range must be between 1 day and 31 days ('to' minus 'from')"
+            raise ValueError(msg)
+        if self.to > datetime.now(UTC) + MAX_CLOCK_SKEW:
+            msg = "'to' is more than 5 minutes in the future"
+            raise ValueError(msg)
+        return self
+
+
+class MetricStatOut(BaseModel):
+    statistic: Statistic
+    value: float | None = Field(description="null when there is no data in the range.")
+    count: int = Field(description="Number of readings the statistic was computed over.")
+
+
+class SensorStatsOut(BaseModel):
+    sensor_id: str
+    metrics: dict[MetricName, MetricStatOut]
+
+
+class StatsQueryEcho(BaseModel):
+    """The query as resolved: de-duplicated lists, default statistic, UTC bounds."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    sensor_ids: list[str]
+    metrics: list[MetricName]
+    statistic: Statistic
+    from_: datetime = Field(alias="from")
+    to: datetime
+
+
+class StatsResponse(BaseModel):
+    query: StatsQueryEcho
+    results: list[SensorStatsOut]

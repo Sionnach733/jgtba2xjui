@@ -33,6 +33,10 @@ class SensorRepository:
     async def get(self, sensor_id: str) -> Sensor | None:
         return await self._session.get(Sensor, sensor_id)
 
+    async def existing_ids(self, sensor_ids: Sequence[str]) -> set[str]:
+        stmt = select(Sensor.id).where(Sensor.id.in_(sensor_ids))
+        return set((await self._session.scalars(stmt)).all())
+
     async def list(self, *, limit: int, offset: int) -> Sequence[Sensor]:
         stmt = select(Sensor).order_by(Sensor.id).limit(limit).offset(offset)
         return (await self._session.scalars(stmt)).all()
