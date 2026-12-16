@@ -76,7 +76,6 @@ async def test_app_role_can_read_insert_and_upsert(as_app: AsyncConnection) -> N
         "CREATE INDEX ix_evil ON readings (value)",
     ],
 )
-@pytest.mark.anyio
 async def test_app_role_has_no_ddl_or_delete(as_app: AsyncConnection, sql: str) -> None:
     await _denied(as_app, sql)
 
