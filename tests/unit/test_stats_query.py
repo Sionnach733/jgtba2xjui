@@ -127,12 +127,22 @@ def test_no_range_is_rejected_until_latest_mode_exists() -> None:
     assert "to" in errors[0]["msg"]
 
 
-def test_to_more_than_five_minutes_in_the_future_is_rejected() -> None:
-    to = datetime.now(UTC) + timedelta(minutes=6)
+def test_calendar_ranges_ending_in_the_future_are_allowed() -> None:
+    # "Today" and "this month" as half-open calendar ranges end in the future; that's fine
+    # for a query (it finds the data so far). Changed after code review on #32.
+    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    tomorrow = today + timedelta(days=1)
 
-    errors = _errors(**{"from": (to - timedelta(days=2)).isoformat(), "to": to.isoformat()})
+    q = _parse(**{"from": today.isoformat(), "to": tomorrow.isoformat()})
 
-    assert "future" in errors[0]["msg"]
+    assert (q.from_, q.to) == (today, tomorrow)
+
+
+def test_far_future_ranges_are_allowed_but_still_bounded() -> None:
+    start = datetime(2030, 1, 1, tzinfo=UTC)
+
+    assert _parse(**{"from": start.isoformat(), "to": (start + timedelta(days=31)).isoformat()})
+    assert _errors(**{"from": start.isoformat(), "to": (start + timedelta(days=32)).isoformat()})
 
 
 def test_bounds_are_normalised_to_utc() -> None:

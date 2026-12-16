@@ -313,9 +313,8 @@ class StatsQuery(BaseModel):
         if not MIN_RANGE <= self.to - self.from_ <= MAX_RANGE:
             msg = "the range must be between 1 day and 31 days ('to' minus 'from')"
             raise ValueError(msg)
-        if self.to > datetime.now(UTC) + MAX_CLOCK_SKEW:
-            msg = "'to' is more than 5 minutes in the future"
-            raise ValueError(msg)
+        # No "not in the future" rule: calendar ranges such as [today, tomorrow) end in the
+        # future and simply return the data so far. Cost stays bounded by the 31-day span.
         return self
 
 
