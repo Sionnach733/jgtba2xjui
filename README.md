@@ -44,14 +44,16 @@ curl -sG http://127.0.0.1:8000/api/v1/metrics/stats -H "X-API-Key: $KEY" \
 Interactive API docs: <http://127.0.0.1:8000/docs> (OpenAPI schema at `/openapi.json`). Run the checks with `make hooks` (git hooks, once) and `make check` (lint, types and the full test suite against a throwaway database). `make down` stops the stack.
 
 ### Ports
-If 5432 or 8000 is taken, set `POSTGRES_HOST_PORT` / `API_HOST_PORT` in `.env` (for example 55432 / 8080) before `make up`; `make seed` follows `API_HOST_PORT`. Avoid 55433, which `make test` uses for its throwaway database.
+If 5432 or 8000 is taken, set `POSTGRES_HOST_PORT` / `API_HOST_PORT` in `.env` (for example 55432 / 8080) before `make up`, and use the same database port in `WEATHER_DATABASE_URL`. Avoid 55433, which `make test` uses for its throwaway database.
+
+Only Docker Compose reads `.env`; `make` and `curl` don't. With another API port, export it in your shell as well (`export API_HOST_PORT=8080`, which `make seed` follows, or `SEED_URL=http://127.0.0.1:8080 make seed`) and change `8000` in the curl examples.
 
 ### Database roles
-The API never connects as a superuser. On first start the database creates `weather_migrator` (owns the schema; the one-off `migrate` container runs Alembic as it) and `weather_app` (the API: SELECT, INSERT and UPDATE only). Their passwords come from `.env`, and are applied only when the volume is first initialised: after changing them, run `docker compose down -v` once (this deletes local data). For `make run` (the API on the host, with reload), `WEATHER_DATABASE_URL` in `.env` points at `weather_app`.
+The API never connects as a superuser. On first start the database creates `weather_migrator` (owns the schema; the one-off `migrate` container runs Alembic as it) and `weather_app` (the API: SELECT, INSERT and UPDATE only). Their passwords come from `.env`, and are applied only when the volume is first initialised: after changing them, run `docker compose down -v` once (this deletes local data). For `make run` (the API on the host, with reload), `WEATHER_DATABASE_URL` in `.env` points at `weather_app`. `make migrate` on the host needs the migrator role instead, so override the URL for that command: `WEATHER_DATABASE_URL=postgresql+asyncpg://weather_migrator:<password>@127.0.0.1:5432/weather make migrate`. `make up` doesn't need this: its `migrate` container already connects as `weather_migrator`.
 
 ## API
 
-Interactive docs and the OpenAPI schema are served at `/docs` and `/openapi.json` (turn them off with `WEATHER_DOCS_ENABLED=false`). Full spec with requirement IDs: [docs/requirements.md](docs/requirements.md).
+Interactive docs and the OpenAPI schema are served at `/docs` and `/openapi.json` (turn them off with `WEATHER_DOCS_ENABLED=false`, in `.env` for `make up`). Full spec with requirement IDs: [docs/requirements.md](docs/requirements.md).
 
 | Method | Path | Scope | Purpose |
 |---|---|---|---|
@@ -182,7 +184,7 @@ Security is designed in from the first commit; [docs/security.md](docs/security.
 | `make test` | Unit + integration tests against a disposable in-memory Postgres on port 55433 |
 | `make format` | Auto-fix lint and formatting |
 | `make up` / `make down` | Start / stop Postgres, migrations and the API in Docker |
-| `make run` / `make migrate` | API with reload / migrations on the host (uses `WEATHER_DATABASE_URL`) |
+| `make run` / `make migrate` | API with reload / migrations on the host (use `WEATHER_DATABASE_URL`; migrations need the `weather_migrator` URL, see [Database roles](#database-roles)) |
 | `make api-key ID= SCOPES=` | Mint an API key |
 | `make seed` | Load demo data through the API (`WEATHER_SEED_API_KEY`) |
 | `make audit` | Known-vulnerability scan of the locked dependencies |
