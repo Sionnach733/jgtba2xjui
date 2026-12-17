@@ -61,7 +61,7 @@ services:
     <<: *app
     environment:
       <<: *app-env
-      WEATHER_DOCS_ENABLED: "true"
+      WEATHER_DOCS_ENABLED: ${WEATHER_DOCS_ENABLED:-true}
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
     depends_on:
