@@ -11,7 +11,7 @@ from weather_api.domain.readings import Position, ReadingPage, ReadingValues, fl
 from weather_api.errors import NotFoundError
 from weather_api.repositories.readings import ReadingRepository
 from weather_api.repositories.sensors import SensorRepository
-from weather_api.services.sensors import require_known_sensors
+from weather_api.services.sensors import resolve_sensor_ids
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,31 +80,28 @@ class ReadingService:
         after: Position | None,
         limit: int,
     ) -> ReadingPage:
-        """Readings of the given sensors (or all) in [start, end), newest first (FR9).
-
-        Unlike stats, "all sensors" needs no cap: the page size bounds the work, not the
-        number of sensors.
-        """
-        if sensor_ids is not None:
-            await require_known_sensors(self._sensors, sensor_ids)
+        """Readings of the given sensors (or all, capped like stats) in [start, end) (FR9)."""
+        ids = await resolve_sensor_ids(self._sensors, sensor_ids)
         return await self._page(
-            sensor_ids=sensor_ids, metrics=metrics, start=start, end=end, after=after, limit=limit
+            sensor_ids=ids, metrics=metrics, start=start, end=end, after=after, limit=limit
         )
 
     async def _page(
         self,
         *,
-        sensor_ids: Sequence[str] | None,
+        sensor_ids: Sequence[str],
         metrics: Sequence[MetricName] | None,
         start: datetime,
         end: datetime,
         after: Position | None,
         limit: int,
     ) -> ReadingPage:
+        if not sensor_ids:  # no sensors registered yet
+            return ReadingPage(items=[], next=None)
         # One extra item says whether another page exists, without a COUNT(*).
         items = await self._readings.page(
             sensor_ids=sensor_ids,
-            metrics=metrics,
+            metrics=list(MetricName) if metrics is None else metrics,
             start=start,
             end=end,
             after=after,

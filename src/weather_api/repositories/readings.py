@@ -3,8 +3,8 @@
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
-from sqlalchemy import func, select, tuple_
-from sqlalchemy.dialects.postgresql import aggregate_order_by, insert
+from sqlalchemy import String, bindparam, func, select, true, tuple_
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from weather_api.db.models import Reading
@@ -54,8 +54,8 @@ class ReadingRepository:
     async def page(
         self,
         *,
-        sensor_ids: Sequence[str] | None,
-        metrics: Sequence[MetricName] | None,
+        sensor_ids: Sequence[str],
+        metrics: Sequence[MetricName],
         start: datetime,
         end: datetime,
         after: Position | None,
@@ -63,38 +63,63 @@ class ReadingRepository:
     ) -> list[SensorReading]:
         """Up to ``limit`` items, newest first: one per (sensor, instant) in ``[start, end)``.
 
-        One ``GROUP BY recorded_at, sensor_id`` with ``ORDER BY recorded_at DESC, sensor_id
-        DESC LIMIT n``. A backward scan of ``(recorded_at, sensor_id)``, or of
-        ``(sensor_id, recorded_at)`` for one sensor, delivers rows already in that order, so
-        PostgreSQL stops after ``limit`` groups without sorting. Keyset paging: the next page
-        starts strictly after the last position, so the cost per page doesn't grow with depth.
-        Metric names and values come back as two arrays in the same (metric) order: typed
-        float8 values, no JSON round trip.
+        For every (sensor, metric) pair, a ``LATERAL (... ORDER BY recorded_at DESC LIMIT n)``
+        backward probe of the unique ``(sensor_id, metric, recorded_at)`` index; the outer
+        query groups those rows by instant and keeps the newest ``n``. That is exact: an
+        instant among the newest ``n`` items is among the newest ``n`` rows of every metric
+        stored at it. And it is bounded whatever the filters: at most ``pairs x n`` index
+        rows per page. (Scanning a time index and filtering by sensor or metric instead can
+        read the whole range when the filter is selective: #43 review.)
+
+        Keyset paging: every probe starts strictly after the last position, so a page costs
+        the same at any depth. Names and values come back as two arrays in the same (metric)
+        order: typed float8 values, no JSON round trip.
         """
-        stmt = (
-            select(
-                Reading.sensor_id,
-                Reading.recorded_at,
-                func.array_agg(aggregate_order_by(Reading.metric, Reading.metric)),
-                func.array_agg(aggregate_order_by(Reading.value, Reading.metric)),
-            )
-            .where(Reading.recorded_at >= start, Reading.recorded_at < end)
-            .group_by(Reading.recorded_at, Reading.sensor_id)
-            .order_by(Reading.recorded_at.desc(), Reading.sensor_id.desc())
-            .limit(limit)
+        sensor = (
+            func.unnest(bindparam("sensor_ids", list(sensor_ids), type_=ARRAY(String)))
+            .table_valued("id")
+            .render_derived(name="s")
         )
-        if sensor_ids is not None:
-            stmt = stmt.where(Reading.sensor_id.in_(sensor_ids))
-        if metrics is not None:
-            stmt = stmt.where(Reading.metric.in_([m.value for m in metrics]))
+        metric = (
+            func.unnest(bindparam("metrics", [m.value for m in metrics], type_=ARRAY(String)))
+            .table_valued("name")
+            .render_derived(name="m")
+        )
+        conditions = [
+            Reading.sensor_id == sensor.c.id,
+            Reading.metric == metric.c.name,
+            Reading.recorded_at >= start,
+            Reading.recorded_at < end,
+        ]
         if after is not None:
-            stmt = stmt.where(
-                # The plain bound lets either index start its scan at the position; the row
-                # comparison then breaks ties between sensors at that same instant.
+            conditions += [
+                # The plain bound narrows the index range; the row comparison breaks ties
+                # between sensors at that same instant.
                 Reading.recorded_at <= after.recorded_at,
                 tuple_(Reading.recorded_at, Reading.sensor_id)
                 < tuple_(after.recorded_at, after.sensor_id),
+            ]
+        newest = (
+            select(Reading.recorded_at, Reading.value)
+            .where(*conditions)
+            .order_by(Reading.recorded_at.desc())
+            .limit(limit)
+            .lateral("newest")
+        )
+        stmt = (
+            select(
+                sensor.c.id,
+                newest.c.recorded_at,
+                func.array_agg(aggregate_order_by(metric.c.name, metric.c.name)),
+                func.array_agg(aggregate_order_by(newest.c.value, metric.c.name)),
             )
+            .select_from(sensor)
+            .join(metric, true())
+            .join(newest, true())
+            .group_by(newest.c.recorded_at, sensor.c.id)
+            .order_by(newest.c.recorded_at.desc(), sensor.c.id.desc())
+            .limit(limit)
+        )
         result = await self._session.execute(stmt)
         return [
             SensorReading(

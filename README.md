@@ -88,7 +88,7 @@ Results are grouped per sensor. A sensor or metric with no data in the range ret
 | Parameter | Meaning |
 |---|---|
 | `from`, `to` | Required, as above; the range must be more than 0 and at most 31 days. |
-| `sensor_ids` | `/readings` only: up to 50 ids; omit for every sensor. Unknown ids → 404 listing them. |
+| `sensor_ids` | `/readings` only: up to 50 ids. Omit for every sensor (at most 50, as for statistics; more → 422 asking for `sensor_ids`). Unknown ids → 404 listing them. |
 | `metrics` | Optional, 1–10 names; omit for every stored metric. |
 | `limit`, `cursor` | Page size 1–1000 (default 100). Pass the response's `next_cursor` as `cursor` for the next page; it is `null` on the last page. A malformed cursor → 422. |
 
@@ -178,7 +178,7 @@ db/            engine, models, Alembic migrations, database roles
 | Average | Mean of the readings in the range | Time-weighted mean: more correct for irregular sampling, but needs gap rules; the hourly seed data makes both equal. |
 | Bounded queries | ≤ 50 sensors × ≤ 10 metrics × ≤ 31 days, 5 s statement timeout | Unbounded queries: one request could scan the whole table. |
 | Idempotent ingest | Upsert, last write wins | Reject duplicates with 409: punishes retries, which are normal for sensors. |
-| Listing readings ([ADR-0006](docs/adr/0006-listing-readings.md)) | Keyset cursor, newest first, two time-ordered indexes | `OFFSET` paging: deep pages slow down and skip or repeat rows under concurrent ingest. Cost: two more indexes to maintain on every write. |
+| Listing readings ([ADR-0006](docs/adr/0006-listing-readings.md)) | Keyset cursor, newest first; one index probe per (sensor, metric), so a page reads at most `pairs × (limit+1)` rows | `OFFSET` paging: deep pages slow down and skip or repeat rows under concurrent ingest. Time-ordered indexes: a selective filter reads the whole range. |
 | Auth ([ADR-0004](docs/adr/0004-api-key-auth.md)) | Static API keys with scopes, hashed at rest | OAuth2/JWT: needs an identity provider, out of scope for a PoC; the scope model maps onto it later. |
 | Rate limiting ([ADR-0005](docs/adr/0005-rate-limiting.md)) | In-process token buckets | Redis or a gateway: correct across instances, but another service to run; documented as the next step. |
 | Errors | RFC 9457 problem+json from one handler | Framework defaults: inconsistent shapes and can leak internals. |

@@ -1,5 +1,6 @@
 """Listing readings against a real database (#42, FR9)."""
 
+import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -8,6 +9,8 @@ import pytest
 from httpx2 import AsyncClient
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncConnection
+
+from weather_api.services import sensors as sensors_service
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -219,46 +222,71 @@ async def bulk(connection: AsyncConnection) -> None:
     await connection.exec_driver_sql("ANALYZE readings")
 
 
-async def _plan(connection: AsyncConnection, statement: str, parameters: Any) -> str:
-    result = await connection.exec_driver_sql("EXPLAIN " + statement, parameters)
+async def _analyze(connection: AsyncConnection, statement: str, parameters: Any) -> str:
+    result = await connection.exec_driver_sql("EXPLAIN ANALYZE " + statement, parameters)
     return "\n".join(row[0] for row in result.all())
+
+
+def _index_rows_read(plan: str) -> int:
+    """Total rows the readings index scans returned (rows per loop x loops)."""
+    total = 0
+    for line in plan.splitlines():
+        if "Index Scan" in line and "readings" in line:
+            match = re.search(r"actual time=\S+ rows=(\d+)(?:\.\d+)? loops=(\d+)", line)
+            assert match, line
+            total += int(match.group(1)) * int(match.group(2))
+    return total
 
 
 @pytest.mark.usefixtures("bulk")
 @pytest.mark.parametrize(
-    ("url", "index"),
+    ("url", "extra", "pairs"),
     [
-        ("/api/v1/sensors/bulk-7/readings", "ix_readings_sensor_id_recorded_at"),
-        (ALL, "ix_readings_recorded_at_sensor_id"),
+        ("/api/v1/sensors/bulk-7/readings", {}, 1 * 5),
+        (ALL, {}, 30 * 5),
+        # Selective: 30 sensors, but only one of the two metrics they report. Before #43's
+        # review fix this read every row in the range before filling a page.
+        (ALL, {"metrics": "temperature"}, 30 * 1),
+        (ALL, {"sensor_ids": "bulk-1,bulk-2", "metrics": "precipitation"}, 2 * 1),  # no data
     ],
 )
-async def test_each_page_is_one_index_ordered_group_by(
+async def test_a_page_reads_at_most_limit_plus_one_rows_per_sensor_and_metric(
     *,
     api_client: AsyncClient,
     connection: AsyncConnection,
     statements: list[tuple[str, Any]],
     url: str,
-    index: str,
+    extra: dict[str, str],
+    pairs: int,
 ) -> None:
-    # The widest allowed range, where reading everything and sorting would hurt most.
-    params: dict[str, Any] = {
-        "from": "2026-11-16T00:00:00Z",
-        "to": "2026-12-02T00:00:00Z",
-        "limit": 10,
-    }
+    # The widest allowed range over ~23k rows: a scan of the range would read thousands.
+    params: dict[str, Any] = {"from": "2026-11-16T00:00:00Z", "to": "2026-12-02T00:00:00Z"}
+    params |= {"limit": 10, **extra}
     first = (await api_client.get(url, params=params)).json()
     statements.clear()
 
-    await api_client.get(url, params=params | {"cursor": first["next_cursor"]})
+    if first["next_cursor"]:  # measure a deeper page where there is one
+        params["cursor"] = first["next_cursor"]
+    await api_client.get(url, params=params)
 
-    pages = [(s, p) for s, p in statements if "FROM readings" in s]
+    pages = [(s, p) for s, p in statements if "FROM unnest" in s and "readings" in s]
     assert len(pages) == 1
-    statement, parameters = pages[0]
-    assert "GROUP BY readings.recorded_at, readings.sensor_id" in " ".join(statement.split())
-    plan = await _plan(connection, statement, parameters)
-    # Rows arrive in page order from a backward index scan, so LIMIT stops early. The only
-    # sort allowed is the incremental one that orders the <= 5 metrics inside each group.
-    assert f"Index Scan Backward using {index}" in plan, plan
-    assert "Presorted Key: recorded_at" in plan, plan
-    full_sorts = [line for line in plan.splitlines() if line.strip().startswith("->  Sort")]
-    assert full_sorts == [], plan
+    plan = await _analyze(connection, *pages[0])
+    assert "Seq Scan on readings" not in plan, plan
+    assert "uq_readings_sensor_id_metric_recorded_at" in plan, plan
+    assert _index_rows_read(plan) <= pairs * (10 + 1), plan
+
+
+async def test_all_sensors_is_capped_like_stats(
+    api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sensors_service, "MAX_ALL_SENSORS", 2)
+    for sensor_id in ("c1", "c2", "c3"):
+        await api_client.post("/api/v1/sensors", json={"id": sensor_id, "name": sensor_id})
+
+    capped = await api_client.get(ALL, params=_params())
+    explicit = await api_client.get(ALL, params=_params(sensor_ids="c1,c2,c3"))
+
+    assert capped.status_code == 422
+    assert capped.json()["errors"][0]["loc"] == ["query", "sensor_ids"]
+    assert explicit.status_code == 200

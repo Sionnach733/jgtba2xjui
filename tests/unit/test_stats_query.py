@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from weather_api.api.schemas import MAX_QUERY_METRICS, MAX_QUERY_SENSORS, StatsQuery
 from weather_api.domain.metrics import MetricName
 from weather_api.domain.stats import Statistic
-from weather_api.services.stats import MAX_ALL_SENSORS
+from weather_api.services.sensors import MAX_ALL_SENSORS
 
 TO = datetime(2026, 12, 8, tzinfo=UTC)
 WEEK_AGO = TO - timedelta(days=7)
