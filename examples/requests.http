@@ -76,3 +76,19 @@ X-API-Key: {{key}}
 
 ### No key -> 401 problem+json
 GET {{base}}/api/v1/sensors
+
+### List one sensor's readings, newest first (range required, at most 31 days)
+GET {{base}}/api/v1/sensors/dublin-01/readings?from=2026-12-16T00:00:00Z&to=2026-12-17T00:00:00Z&limit=24
+X-API-Key: {{key}}
+
+### Next page: pass next_cursor from the previous response
+GET {{base}}/api/v1/sensors/dublin-01/readings?from=2026-12-16T00:00:00Z&to=2026-12-17T00:00:00Z&limit=24&cursor=paste-next_cursor-here
+X-API-Key: {{key}}
+
+### List readings across sensors, filtered by sensor and metric
+GET {{base}}/api/v1/readings?sensor_ids=dublin-01,galway-01&metrics=temperature,humidity&from=2026-12-16T00:00:00Z&to=2026-12-17T00:00:00Z
+X-API-Key: {{key}}
+
+### Malformed cursor -> 422 problem+json (the cursor is never echoed)
+GET {{base}}/api/v1/readings?from=2026-12-16T00:00:00Z&to=2026-12-17T00:00:00Z&cursor=not-a-cursor
+X-API-Key: {{key}}

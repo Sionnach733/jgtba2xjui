@@ -62,7 +62,8 @@ class Sensor(Base):
 class Reading(Base):
     __tablename__ = "readings"
     __table_args__ = (
-        # Also the index for range aggregates and "latest" lookups (leading columns match).
+        # Also the index for range aggregates, "latest" lookups and reading listings (FR9):
+        # every query probes it by (sensor_id, metric) and a recorded_at range.
         UniqueConstraint("sensor_id", "metric", "recorded_at"),
         CheckConstraint(f"metric IN ({_METRIC_LIST})", name="metric_allowed"),
         # In PostgreSQL NaN sorts above Infinity, so this also rejects NaN.

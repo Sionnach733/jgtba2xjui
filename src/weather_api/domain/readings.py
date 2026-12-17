@@ -34,3 +34,37 @@ def flatten_last_wins(items: Iterable[ReadingValues]) -> dict[tuple[MetricName, 
         for metric, value in item.values.items():
             flat[(metric, item.recorded_at)] = value
     return flat
+
+
+# --- listing readings (#42, FR9) ---------------------------------------------------------------
+
+DEFAULT_PAGE_SIZE = 100
+MAX_PAGE_SIZE = 1000
+
+
+@dataclass(frozen=True, slots=True)
+class Position:
+    """A place in the newest-first listing: the last (recorded_at, sensor_id) of a page.
+
+    Pages are ordered by ``(recorded_at DESC, sensor_id DESC)``, a total order over the items
+    (one item per sensor per instant), so "everything after this position" never skips or
+    repeats an item, even when sensors report at the same instant.
+    """
+
+    recorded_at: datetime
+    sensor_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class SensorReading:
+    """Every stored value one sensor measured at one instant."""
+
+    sensor_id: str
+    recorded_at: datetime
+    values: Mapping[MetricName, float]
+
+
+@dataclass(frozen=True, slots=True)
+class ReadingPage:
+    items: list[SensorReading]
+    next: Position | None  # None on the last page

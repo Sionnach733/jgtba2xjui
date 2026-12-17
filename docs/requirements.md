@@ -15,6 +15,7 @@ A service receives weather data (temperature, humidity, wind speed, …) from se
 | **FR6** | **Response shape.** Grouped per sensor: `{"query": {…resolved query…}, "results": [{"sensor_id": "s1", "metrics": {"temperature": {"statistic": "avg", "value": 20.1, "count": 168}}}]}`. Requested sensor/metric with no data in range → `value: null, count: 0` (not an error). Unknown sensor id in `sensor_ids` → 404 listing the unknown ids. |
 | **FR7** | **Metric allowlist with physical bounds.** `temperature` −90..60 °C, `humidity` 0..100 %, `wind_speed` 0..120 m/s, `pressure` 850..1100 hPa, `precipitation` 0..500 mm. Unknown metric, NaN/Infinity or out-of-range value → 422. |
 | **FR8** | **Health.** `GET /healthz` (process alive), `GET /readyz` (database reachable; 503 otherwise). |
+| **FR9** | **List readings.** `GET /api/v1/sensors/{id}/readings` (unknown sensor → 404) and `GET /api/v1/readings` (optional `sensor_ids`, ≤ 50; unknown ids → 404 listing them; omitted → every sensor, at most 50, like FR4) return raw readings in `[from, to)`. The range is required, more than 0 and at most 31 days; `metrics` (1–10) is optional. Items are grouped by instant, `{sensor_id, recorded_at, metrics: {…}}`, newest first. Keyset pagination: `limit` 1–1000 (default 100) and an opaque `cursor`; the response carries `next_cursor` (null on the last page). A malformed cursor → 422. See ADR-0006. |
 
 ### Worked example
 *"Give me the average temperature and humidity for sensor 1 in the last week"* →
@@ -24,7 +25,7 @@ A service receives weather data (temperature, humidity, wind speed, …) from se
 
 | ID | Requirement |
 |---|---|
-| **NFR1 Validation** | Pydantic v2 models at every boundary, `extra="forbid"`; list lengths bounded (≤ 50 sensor ids, ≤ 10 metrics, ≤ 500 batch readings); request body ≤ 256 KiB. |
+| **NFR1 Validation** | Pydantic v2 models at every boundary, `extra="forbid"`; list lengths bounded (≤ 50 sensor ids, ≤ 10 metrics, ≤ 500 batch readings, ≤ 1000 listed readings per page); request body ≤ 256 KiB. |
 | **NFR2 Errors** | All errors are RFC 9457 `application/problem+json` (`type`, `title`, `status`, `detail`, `errors[]` for validation). One global handler; unexpected errors → generic 500 with a request id, never a stack trace or SQL. |
 | **NFR3 Persistence** | PostgreSQL 17 via SQLAlchemy 2 async + asyncpg; schema managed only by Alembic migrations. Narrow `readings` table (ADR-0003). Aggregation in SQL. |
 | **NFR4 Security** | API-key auth with `ingest` and `read` scopes, rate limiting, security headers, least-privilege DB user, non-root read-only container. See `docs/security.md`. |

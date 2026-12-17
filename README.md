@@ -64,6 +64,8 @@ Interactive docs and the OpenAPI schema are served at `/docs` and `/openapi.json
 | `GET` | `/api/v1/sensors/{sensor_id}` | `read` | Get one sensor (404 if unknown) |
 | `POST` | `/api/v1/sensors/{sensor_id}/readings` | `ingest` | Submit one reading: several metric values at one instant (`recorded_at` defaults to now) |
 | `POST` | `/api/v1/sensors/{sensor_id}/readings:batch` | `ingest` | Submit 1–500 readings in one transaction, all or nothing |
+| `GET` | `/api/v1/sensors/{sensor_id}/readings` | `read` | List a sensor's readings in a time range, newest first (404 if unknown) |
+| `GET` | `/api/v1/readings` | `read` | List readings across sensors in a time range, newest first |
 | `GET` | `/api/v1/metrics/stats` | `read` | min / max / sum / avg per sensor and metric |
 
 **Metrics and their accepted ranges:** `temperature` −90..60 °C, `humidity` 0..100 %, `wind_speed` 0..120 m/s, `pressure` 850..1100 hPa, `precipitation` 0..500 mm. Anything else, NaN or out of range → 422.
@@ -81,9 +83,37 @@ Interactive docs and the OpenAPI schema are served at `/docs` and `/openapi.json
 
 Results are grouped per sensor. A sensor or metric with no data in the range returns `"value": null, "count": 0` rather than an error.
 
+**Listing readings** (`GET /api/v1/readings` and `GET /api/v1/sensors/{sensor_id}/readings`) returns the raw values, one item per sensor per instant, newest first ([ADR-0006](docs/adr/0006-listing-readings.md)):
+
+| Parameter | Meaning |
+|---|---|
+| `from`, `to` | Required, as above; the range must be more than 0 and at most 31 days. |
+| `sensor_ids` | `/readings` only: up to 50 ids. Omit for every sensor (at most 50, as for statistics; more → 422 asking for `sensor_ids`). Unknown ids → 404 listing them. |
+| `metrics` | Optional, 1–10 names; omit for every stored metric. |
+| `limit`, `cursor` | Page size 1–1000 (default 100). Pass the response's `next_cursor` as `cursor` for the next page; it is `null` on the last page. A malformed cursor → 422. |
+
+```json
+{
+  "query": {"sensor_ids": ["dublin-01"], "metrics": "all", "from": "2026-12-16T00:00:00Z",
+            "to": "2026-12-17T00:00:00Z", "limit": 2},
+  "items": [
+    {"sensor_id": "dublin-01", "recorded_at": "2026-12-16T23:00:00Z",
+     "metrics": {"humidity": 90.18, "precipitation": 0.0, "pressure": 1014.1, "temperature": 3.05, "wind_speed": 8.97}},
+    {"sensor_id": "dublin-01", "recorded_at": "2026-12-16T22:00:00Z",
+     "metrics": {"humidity": 78.56, "precipitation": 0.0, "pressure": 1014.3, "temperature": 4.26, "wind_speed": 7.18}}
+  ],
+  "next_cursor": "eyJhdCI6IjIwMjYtMTItMTZUMjI6MDA6MDArMDA6MDAiLCJzZW5zb3JfaWQiOiJkdWJsaW4tMDEifQ"
+}
+```
+
 More examples, also in [`examples/requests.http`](examples/requests.http) (VS Code REST Client / JetBrains) together with every error case:
 
 ```bash
+# The last day of one sensor's readings, 24 per page; repeat with &cursor=<next_cursor>
+curl -sG http://127.0.0.1:8000/api/v1/sensors/dublin-01/readings -H "X-API-Key: $KEY" \
+  --data-urlencode "from=$(date -u -v-1d +%Y-%m-%dT%H:00:00Z 2>/dev/null || date -u -d '1 day ago' +%Y-%m-%dT%H:00:00Z)" \
+  --data-urlencode "to=$(date -u +%Y-%m-%dT%H:00:00Z)" --data-urlencode "limit=24"
+
 # Latest values for two sensors (no from/to)
 curl -sG http://127.0.0.1:8000/api/v1/metrics/stats -H "X-API-Key: $KEY" \
   --data-urlencode "sensor_ids=dublin-01,galway-01" --data-urlencode "metrics=temperature,pressure"
@@ -148,6 +178,7 @@ db/            engine, models, Alembic migrations, database roles
 | Average | Mean of the readings in the range | Time-weighted mean: more correct for irregular sampling, but needs gap rules; the hourly seed data makes both equal. |
 | Bounded queries | ≤ 50 sensors × ≤ 10 metrics × ≤ 31 days, 5 s statement timeout | Unbounded queries: one request could scan the whole table. |
 | Idempotent ingest | Upsert, last write wins | Reject duplicates with 409: punishes retries, which are normal for sensors. |
+| Listing readings ([ADR-0006](docs/adr/0006-listing-readings.md)) | Keyset cursor, newest first; one index probe per (sensor, metric), so a page reads at most `pairs × (limit+1)` rows | `OFFSET` paging: deep pages slow down and skip or repeat rows under concurrent ingest. Time-ordered indexes: a selective filter reads the whole range. |
 | Auth ([ADR-0004](docs/adr/0004-api-key-auth.md)) | Static API keys with scopes, hashed at rest | OAuth2/JWT: needs an identity provider, out of scope for a PoC; the scope model maps onto it later. |
 | Rate limiting ([ADR-0005](docs/adr/0005-rate-limiting.md)) | In-process token buckets | Redis or a gateway: correct across instances, but another service to run; documented as the next step. |
 | Errors | RFC 9457 problem+json from one handler | Framework defaults: inconsistent shapes and can leak internals. |
@@ -228,6 +259,7 @@ Notable transitive dependencies: `starlette` (FastAPI's core) and `greenlet` (SQ
 - [x] Iteration 3: hardening (API keys, rate limits, body limits and headers, JSON logs, database roles)
 - [x] Iteration 4: polish (seed data and examples, this README)
 - [ ] Stretch: aggregate across sensors, `group_by=none` ([#19](https://github.com/Sionnach733/jgtba2xjui/issues/19))
+- [x] Iteration 5: read API (list readings per sensor and across sensors, [#42](https://github.com/Sionnach733/jgtba2xjui/issues/42))
 
 ## Not done / next steps
 

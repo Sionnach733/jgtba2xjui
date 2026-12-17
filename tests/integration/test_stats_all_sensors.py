@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from httpx2 import AsyncClient
 
-from weather_api.services import stats as stats_service
+from weather_api.services import sensors as sensors_service
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
 
@@ -65,7 +65,7 @@ async def test_no_registered_sensors_returns_empty_results(api_client: AsyncClie
 async def test_too_many_sensors_is_422_suggesting_a_filter(
     api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(stats_service, "MAX_ALL_SENSORS", 2)
+    monkeypatch.setattr(sensors_service, "MAX_ALL_SENSORS", 2)
     await _register(api_client, "s1", "s2", "s3")
 
     response = await api_client.get(URL, params=PARAMS)
@@ -79,7 +79,7 @@ async def test_too_many_sensors_is_422_suggesting_a_filter(
 async def test_exactly_the_cap_is_allowed(
     api_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(stats_service, "MAX_ALL_SENSORS", 2)
+    monkeypatch.setattr(sensors_service, "MAX_ALL_SENSORS", 2)
     await _register(api_client, "s1", "s2")
 
     response = await api_client.get(URL, params=PARAMS)
