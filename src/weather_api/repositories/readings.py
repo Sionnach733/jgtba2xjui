@@ -51,7 +51,7 @@ class ReadingRepository:
         await self._session.execute(stmt)
         return len(values)
 
-    async def page(  # keyword-only filters of one query, not a smell
+    async def page(
         self,
         *,
         sensor_ids: Sequence[str] | None,

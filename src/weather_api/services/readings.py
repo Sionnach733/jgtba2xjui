@@ -54,7 +54,7 @@ class ReadingService:
         await self._session.commit()
         return stored
 
-    async def for_sensor(  # keyword-only query filters
+    async def for_sensor(
         self,
         *,
         sensor_id: str,
@@ -70,7 +70,7 @@ class ReadingService:
             sensor_ids=[sensor_id], metrics=metrics, start=start, end=end, after=after, limit=limit
         )
 
-    async def across_sensors(  # keyword-only query filters
+    async def across_sensors(
         self,
         *,
         sensor_ids: Sequence[str] | None,
@@ -91,7 +91,7 @@ class ReadingService:
             sensor_ids=sensor_ids, metrics=metrics, start=start, end=end, after=after, limit=limit
         )
 
-    async def _page(  # keyword-only query filters
+    async def _page(
         self,
         *,
         sensor_ids: Sequence[str] | None,
