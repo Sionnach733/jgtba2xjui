@@ -1,18 +1,36 @@
-"""Reading ingestion endpoint (FR2, FR3, FR7)."""
+"""Reading endpoints: ingestion (FR2, FR3, FR7) and listing (FR9)."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from weather_api.api.problems import problem_doc
-from weather_api.api.schemas import BatchStored, ReadingBatchCreate, ReadingCreate, ReadingsOut
+from weather_api.api.schemas import (
+    BatchStored,
+    ReadingBatchCreate,
+    ReadingCreate,
+    ReadingFilter,
+    ReadingListEcho,
+    ReadingListQuery,
+    ReadingListResponse,
+    ReadingsOut,
+    encode_cursor,
+)
 from weather_api.api.sensors import SensorIdPath
 from weather_api.db.engine import get_session
-from weather_api.domain.readings import ReadingValues
+from weather_api.domain.readings import ReadingPage, ReadingValues
 from weather_api.services.readings import ReadingService
 
 router = APIRouter(prefix="/sensors/{sensor_id}", tags=["readings"])
+# GET /readings across sensors has no sensor in its path, so it needs its own router.
+list_router = APIRouter(tags=["readings"])
+
+_LISTING = (
+    "Newest first, one item per sensor per instant with every stored metric (or those in "
+    "`metrics`). The range `[from, to)` is required and at most 31 days. Page through with "
+    "`next_cursor`; it is null on the last page."
+)
 
 
 def get_reading_service(session: Annotated[AsyncSession, Depends(get_session)]) -> ReadingService:
@@ -62,3 +80,62 @@ async def submit_batch(
 ) -> BatchStored:
     items = [ReadingValues(r.recorded_at, r.metrics.as_dict()) for r in body.readings]
     return BatchStored(stored=await service.record_batch(sensor_id=sensor_id, items=items))
+
+
+@router.get(
+    "/readings",
+    summary="List a sensor's readings over a time range",
+    description=_LISTING,
+    responses={404: problem_doc("No sensor with this id")},
+)
+async def list_sensor_readings(
+    sensor_id: SensorIdPath, query: Annotated[ReadingFilter, Query()], service: Service
+) -> ReadingListResponse:
+    page = await service.for_sensor(
+        sensor_id=sensor_id,
+        metrics=query.metrics,
+        start=query.from_,
+        end=query.to,
+        after=query.cursor,
+        limit=query.limit,
+    )
+    return _response(page, query, sensor_ids=[sensor_id])
+
+
+@list_router.get(
+    "/readings",
+    summary="List readings across sensors over a time range",
+    description=_LISTING + " Omit `sensor_ids` for every sensor.",
+    responses={404: problem_doc("One or more sensor ids do not exist")},
+)
+async def list_readings(
+    query: Annotated[ReadingListQuery, Query()], service: Service
+) -> ReadingListResponse:
+    page = await service.across_sensors(
+        sensor_ids=query.sensor_ids,
+        metrics=query.metrics,
+        start=query.from_,
+        end=query.to,
+        after=query.cursor,
+        limit=query.limit,
+    )
+    return _response(page, query, sensor_ids=query.sensor_ids or "all")
+
+
+def _response(
+    page: ReadingPage, query: ReadingFilter, *, sensor_ids: list[str] | Literal["all"]
+) -> ReadingListResponse:
+    return ReadingListResponse(
+        query=ReadingListEcho(
+            sensor_ids=sensor_ids,
+            metrics=query.metrics or "all",
+            from_=query.from_,
+            to=query.to,
+            limit=query.limit,
+        ),
+        items=[
+            ReadingsOut(sensor_id=r.sensor_id, recorded_at=r.recorded_at, metrics=dict(r.values))
+            for r in page.items
+        ],
+        next_cursor=None if page.next is None else encode_cursor(page.next),
+    )

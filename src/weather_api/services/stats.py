@@ -7,9 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from weather_api.domain.metrics import MetricName
 from weather_api.domain.stats import MAX_SENSORS_PER_QUERY, SensorStats, Statistic, fill_missing
-from weather_api.errors import DomainValidationError, FieldError, NotFoundError
+from weather_api.errors import DomainValidationError, FieldError
 from weather_api.repositories.sensors import SensorRepository
 from weather_api.repositories.stats import StatsRepository
+from weather_api.services.sensors import require_known_sensors
 
 # Omitting sensor_ids covers every sensor, up to the same bound as an explicit list, so one
 # limit governs the cost of every stats query (#10; lowered from 1000 after review on #33).
@@ -53,7 +54,7 @@ class StatsService:
         """Explicit ids (request order, must exist) or every sensor (id order, capped)."""
         if sensor_ids is None:
             return await self._all_sensor_ids()
-        await self._require_known(sensor_ids)
+        await require_known_sensors(self._sensors, sensor_ids)
         return sensor_ids
 
     async def _all_sensor_ids(self) -> list[str]:
@@ -68,11 +69,3 @@ class StatsService:
                 errors=[FieldError(loc=("query", "sensor_ids"), msg="required above the cap")],
             )
         return ids
-
-    async def _require_known(self, sensor_ids: Sequence[str]) -> None:
-        known = await self._sensors.existing_ids(sensor_ids)
-        unknown = [s for s in sensor_ids if s not in known]
-        if unknown:
-            # Ids passed the sensor-id pattern at the boundary, so they are safe to echo.
-            msg = f"Unknown sensor ids: {', '.join(sorted(unknown))}."
-            raise NotFoundError(msg)

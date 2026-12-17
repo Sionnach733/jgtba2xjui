@@ -4,8 +4,11 @@ Request models are strict (no type coercion: ``true`` or ``"53.2"`` is not a lat
 forbid unknown fields, so typos fail loudly instead of being silently ignored.
 """
 
+import base64
+import binascii
+import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
@@ -15,12 +18,21 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    PlainValidator,
     StringConstraints,
+    ValidationError,
+    WithJsonSchema,
     model_validator,
 )
 
 from weather_api.domain.metrics import METRICS, MetricName
-from weather_api.domain.readings import MAX_CLOCK_SKEW, MIN_RECORDED_AT
+from weather_api.domain.readings import (
+    DEFAULT_PAGE_SIZE,
+    MAX_CLOCK_SKEW,
+    MAX_PAGE_SIZE,
+    MIN_RECORDED_AT,
+    Position,
+)
 from weather_api.domain.sensors import (
     LATITUDE_MAX,
     LATITUDE_MIN,
@@ -367,3 +379,141 @@ class StatsQueryEcho(BaseModel):
 class StatsResponse(BaseModel):
     query: StatsQueryEcho
     results: list[SensorStatsOut]
+
+
+# --- listing readings (#42, FR9) ---------------------------------------------------------------
+
+DEFAULT_READINGS_PAGE = DEFAULT_PAGE_SIZE
+MAX_READINGS_PAGE = MAX_PAGE_SIZE
+# Ours are ~90 characters (a timestamp and a sensor id of at most 64); anything far longer
+# isn't one of ours and isn't worth decoding.
+MAX_CURSOR_LEN = 200
+_INVALID_CURSOR = "invalid cursor"
+
+
+class _CursorBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    at: QueryInstant
+    sensor_id: SensorId
+
+
+def encode_cursor(position: Position) -> str:
+    """Opaque to clients: base64url (unpadded) of a small JSON object."""
+    raw = json.dumps(
+        {"at": position.recorded_at.isoformat(), "sensor_id": position.sensor_id},
+        separators=(",", ":"),
+    )
+    return base64.urlsafe_b64encode(raw.encode()).rstrip(b"=").decode()
+
+
+def _decode_cursor(value: object) -> Position:
+    """Parse a cursor back into typed values, or fail with one generic message.
+
+    A cursor only says where the previous page ended. Every filter is re-applied from the
+    query itself, so a forged or foreign cursor can reposition the listing but never widen
+    it: no signature needed. The message never echoes the input.
+    """
+    if not isinstance(value, str) or len(value) > MAX_CURSOR_LEN:
+        raise ValueError(_INVALID_CURSOR)
+    try:
+        raw = base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
+        body = _CursorBody.model_validate(json.loads(raw))
+    except (binascii.Error, UnicodeDecodeError, ValueError, ValidationError):
+        raise ValueError(_INVALID_CURSOR) from None
+    return Position(recorded_at=body.at, sensor_id=body.sensor_id)
+
+
+Cursor = Annotated[
+    Position,
+    PlainValidator(_decode_cursor),
+    WithJsonSchema({"type": "string", "maxLength": MAX_CURSOR_LEN}),
+]
+
+
+class ReadingFilter(BaseModel):
+    """Query parameters shared by both reading listings."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    metrics: (
+        Annotated[
+            list[MetricName],
+            Field(min_length=1, max_length=MAX_QUERY_METRICS),
+            BeforeValidator(_split_csv),
+            AfterValidator(_dedupe),
+        ]
+        | None
+    ) = Field(
+        default=None,
+        description="Comma-separated metric names. Omit for every metric.",
+        examples=["temperature,humidity"],
+    )
+    from_: QueryInstant = Field(
+        alias="from",
+        description=(
+            "Range start, inclusive. ISO 8601 with a timezone offset. In a URL, encode '+' as %2B."
+        ),
+        examples=["2026-12-15T00:00:00Z"],
+    )
+    to: QueryInstant = Field(
+        description="Range end, exclusive. At most 31 days after `from`.",
+        examples=["2026-12-16T00:00:00Z"],
+    )
+    limit: int = Field(
+        default=DEFAULT_READINGS_PAGE,
+        ge=1,
+        le=MAX_READINGS_PAGE,
+        description="Items per page: one item is one sensor at one instant.",
+    )
+    cursor: Cursor | None = Field(
+        default=None,
+        description="`next_cursor` from the previous page. Omit for the first page.",
+    )
+
+    @model_validator(mode="after")
+    def _valid_range(self) -> Self:
+        # Shorter than the stats minimum on purpose: listing an hour of readings is useful.
+        if not timedelta(0) < self.to - self.from_ <= MAX_RANGE:
+            msg = "the range must be more than 0 and at most 31 days ('to' minus 'from')"
+            raise ValueError(msg)
+        return self
+
+
+class ReadingListQuery(ReadingFilter):
+    """Query parameters for GET /api/v1/readings."""
+
+    sensor_ids: (
+        Annotated[
+            # Field first: its length limit applies to the raw list, before de-duplication.
+            list[SensorId],
+            Field(min_length=1, max_length=MAX_QUERY_SENSORS),
+            BeforeValidator(_split_csv),
+            AfterValidator(_dedupe),
+        ]
+        | None
+    ) = Field(
+        default=None,
+        description=f"Comma-separated sensor ids (1-{MAX_QUERY_SENSORS}). Omit for every sensor.",
+        examples=["dublin-01,galway-01"],
+    )
+
+
+class ReadingListEcho(BaseModel):
+    """The query as resolved: de-duplicated lists, UTC bounds, page size."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    sensor_ids: list[str] | Literal["all"]
+    metrics: list[MetricName] | Literal["all"]
+    from_: datetime = Field(alias="from")
+    to: datetime
+    limit: int
+
+
+class ReadingListResponse(BaseModel):
+    query: ReadingListEcho
+    items: list[ReadingsOut] = Field(description="Newest first; one item per sensor per instant.")
+    next_cursor: str | None = Field(
+        description="Pass as `cursor` for the next page; null on the last."
+    )

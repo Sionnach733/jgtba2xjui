@@ -18,4 +18,5 @@ router = APIRouter(
 )
 router.include_router(sensors.router)
 router.include_router(readings.router)
+router.include_router(readings.list_router)
 router.include_router(stats.router)

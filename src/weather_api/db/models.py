@@ -13,6 +13,7 @@ from sqlalchemy import (
     Double,
     ForeignKey,
     Identity,
+    Index,
     MetaData,
     String,
     UniqueConstraint,
@@ -64,6 +65,9 @@ class Reading(Base):
     __table_args__ = (
         # Also the index for range aggregates and "latest" lookups (leading columns match).
         UniqueConstraint("sensor_id", "metric", "recorded_at"),
+        # Listing readings newest first (FR9, ADR-0006): per sensor, and across sensors.
+        Index("ix_readings_sensor_id_recorded_at", "sensor_id", "recorded_at"),
+        Index("ix_readings_recorded_at_sensor_id", "recorded_at", "sensor_id"),
         CheckConstraint(f"metric IN ({_METRIC_LIST})", name="metric_allowed"),
         # In PostgreSQL NaN sorts above Infinity, so this also rejects NaN.
         CheckConstraint(

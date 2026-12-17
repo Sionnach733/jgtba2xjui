@@ -9,6 +9,16 @@ from weather_api.errors import ConflictError, NotFoundError
 from weather_api.repositories.sensors import SensorRepository
 
 
+async def require_known_sensors(sensors: SensorRepository, sensor_ids: Sequence[str]) -> None:
+    """404 listing every id that isn't registered (one query, however many ids)."""
+    known = await sensors.existing_ids(sensor_ids)
+    unknown = [s for s in sensor_ids if s not in known]
+    if unknown:
+        # Ids passed the sensor-id pattern at the boundary, so they are safe to echo.
+        msg = f"Unknown sensor ids: {', '.join(sorted(unknown))}."
+        raise NotFoundError(msg)
+
+
 class SensorService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
